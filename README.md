@@ -4,7 +4,7 @@
 
 **Manage your agents on canvas.**
 
-Canvyard is a local-first workspace for running AI coding agents on a shared visual canvas. Link a project folder, give each agent its own card and chat, and follow their work in one browser window.
+Canvyard is a local-first workspace for working with AI agents on a shared visual canvas. Turn questions, documents and ideas into research, plans, interactive tools and working prototypes. Give each agent its own card and chat, optionally link a folder with project materials, and follow their work in one browser window.
 
 - **Choose your runtime.** Use Codex, Claude Code or Antigravity through their installed CLIs. Hermes is an optional fourth runtime through ACP.
 - **Give agents context.** Use project instructions, per-agent `SOUL.md`, reusable roles and context frames.
@@ -12,6 +12,30 @@ Canvyard is a local-first workspace for running AI coding agents on a shared vis
 - **Keep useful results.** Preview agent-generated widgets, review their scripts, schedule data refresh and pin widgets to dashboards.
 
 Canvyard uses your existing CLI sign-in. Provider credentials and accounts are not included.
+
+## Use cases
+
+Describe what you want to achieve in plain language. Start with one agent, or give different agents roles such as Researcher, Writer and Reviewer.
+
+| What you want to do | Try asking |
+| --- | --- |
+| **Make a tool for everyday work** | “Create a weekly planner widget with priorities, checkboxes and space for notes.” Preview it, ask for changes, then approve it and pin it to a dashboard. |
+| **Understand documents and compare options** | “Compare these three proposals in the linked folder by cost, effort and limitations. Refer to the source files and flag missing information.” Ask a second agent to challenge the conclusions. |
+| **Write and improve content** | “Turn these notes into a newsletter draft. Keep the tone friendly and make a short version for a social post.” Give another agent the draft to check clarity and unsupported claims. |
+| **Plan a project or event** | “Break this workshop into preparation tasks, dependencies and next steps. Add the first tasks to the task board.” Review the plan, assign work and send selected tasks to agents. |
+| **Explore data and build a dashboard** | “Use the CSV files in this folder to create a summary widget with filters and a chart.” Keep approved widgets from different projects together on a named dashboard. |
+| **Turn an idea into a prototype** | “Build a landing page from this brief, then ask a connected reviewer to check the layout and wording.” Keep research, implementation and review in separate agent conversations. |
+
+For data that changes over time, ask for a widget with a refresh interval and provide a data source the agent can access. Review and approve its fetch script before it runs; any required service access and credentials are configured by you. See [widgets and dashboards](docs/widgets.md).
+
+### Example: from notes to a reviewed brief
+
+1. Create a project, link the folder containing your notes and add agents named **Writer** and **Reviewer**.
+2. In **Project Chat**, send `@writer Turn the notes in the linked folder into a one-page brief with a goal, audience and next steps.`
+3. After the reply, send `@reviewer Review the brief above against the source notes. List unclear points, missing details and unsupported claims.`
+4. Send `@writer Revise the brief using the review above, and save it as brief.md in the project folder.`
+
+Project Chat gives addressed agents the recent shared discussion, while each keeps its own conversation and instructions. For automatic handoffs, [connect agents with directional arrows](docs/agent-communication.md). Use [roles and the task board](docs/roles-and-tasks.md) to reuse instructions and track larger pieces of work.
 
 ## Quick start
 

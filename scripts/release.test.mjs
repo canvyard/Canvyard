@@ -18,7 +18,7 @@ function writeFixture(root, relative, contents = '') {
   writeFileSync(path, contents)
 }
 
-test('source inventory includes brand assets and excludes local artifacts and links', (t) => {
+test('source inventory includes documentation images and brand assets and excludes local artifacts and links', (t) => {
   const root = tempRoot(t)
   const brandAssets = [
     'apps/web/public/brand/apple-touch-icon.png',
@@ -26,6 +26,8 @@ test('source inventory includes brand assets and excludes local artifacts and li
     'apps/web/public/brand/canvyard-icon-512.png',
     'apps/web/public/brand/canvyard-logo-96.png',
     'docs/brand/canvyard-logo.png',
+    'docs/images/agentboxes.jpg',
+    'docs/images/dashboard.jpg',
   ]
   for (const relative of brandAssets) writeFixture(root, relative)
   writeFixture(root, 'apps/web/src/app.ts')

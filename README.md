@@ -11,6 +11,8 @@ Canvyard is a local-first workspace for working with AI agents on a shared visua
 - **Coordinate work.** Connect agents, send work through Project Chat, follow delegated tasks and answer supported approval requests.
 - **Keep useful results.** Preview agent-generated widgets, review their scripts, schedule data refresh and pin widgets to dashboards.
 
+![An agent card and its generated Bitcoin chart widget on the project canvas](docs/images/agentboxes.jpg)
+
 Canvyard uses your existing CLI sign-in. Provider credentials and accounts are not included.
 
 ## Use cases
@@ -30,6 +32,8 @@ Describe what you want to achieve in plain language. Start with one agent, or gi
 Hermes can also be one of the agents on your canvas: use its existing profiles, models, skills and tools through [the optional ACP runtime](docs/hermes-bridge.md#hermes-as-an-optional-acp-agent).
 
 For data that changes over time, ask for a widget with a refresh interval and provide a data source the agent can access. Review and approve its fetch script before it runs; any required service access and credentials are configured by you. See [widgets and dashboards](docs/widgets.md).
+
+![A dashboard with Bitcoin closing prices and Warsaw temperature widgets](docs/images/dashboard.jpg)
 
 ### Example: from notes to a reviewed brief
 

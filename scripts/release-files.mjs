@@ -20,6 +20,7 @@ const roots = [
   'docs/agent-soul.md', 'docs/chat-commands.md', 'docs/desktop-notifications.md', 'docs/project-chat.md',
   'docs/roles-and-tasks.md', 'docs/subagents.md', 'docs/widgets.md', 'docs/brand/README.md',
   'docs/brand/canvyard-logo.png', 'apps/web/public/brand/canvyard-icon-512.png',
+  'docs/images/agentboxes.jpg', 'docs/images/dashboard.jpg',
   'apps/web/public/brand/canvyard-logo-96.png', 'apps/web/public/brand/apple-touch-icon.png',
   'apps/web/public/brand/favicon-32.png',
 ]

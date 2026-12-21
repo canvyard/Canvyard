@@ -32,6 +32,8 @@ function fixture(t) {
       optionalDependencies: { 'fixture-absent-native': '1.0.0' },
     });
   }
+  const fontLicense = 'SIL Open Font License 1.1\n\nFixture font permission terms.';
+  write('apps/web/public/fonts/OFL.txt', fontLicense);
 
   manifest('node_modules/fixture-icons', {
     name: 'fixture-icons',
@@ -57,6 +59,7 @@ function fixture(t) {
     removePrimary: () => rmSync(join(root, 'node_modules/fixture-icons/LICENSE')),
     primary,
     feather,
+    fontLicense,
   };
 }
 
@@ -69,6 +72,7 @@ test('retains full primary and nested notices for a shared dependency with expor
   assert.ok(notices.startsWith('# Canvyard third-party notices\n'));
   assert.equal([...notices.matchAll(/^## fixture-icons@1\.0\.0$/gm)].length, 1);
   assert.ok(notices.includes(`${project.primary}\n\n${project.feather}\n`));
+  assert.ok(notices.includes(project.fontLicense));
   assert.ok(notices.includes('### vendor/component/LICENSE.txt'));
   assert.ok(notices.includes('Fixture nested component permission terms.'));
   assert.doesNotMatch(notices, /fixture-unreachable|fixture-absent-native/);

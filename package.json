@@ -1,0 +1,29 @@
+{
+  "name": "canvyard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24.11.0 <25",
+    "pnpm": "11.25.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n daemon,web -c blue,magenta \"npm --prefix apps/daemon run dev\" \"npm --prefix apps/web run dev\"",
+    "build": "npm --prefix apps/web run build",
+    "typecheck": "tsc -p packages/shared/tsconfig.json && tsc -p apps/daemon/tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "test": "npm --prefix apps/daemon test && npm --prefix apps/web test",
+    "test:hermes": "python3 -m unittest discover -s integrations/hermes -p 'test_*.py'",
+    "notices": "node scripts/generate-third-party-notices.mjs",
+    "notices:check": "node scripts/generate-third-party-notices.mjs --check",
+    "release:check": "node scripts/check-release.mjs",
+    "release:source": "node scripts/export-source.mjs",
+    "test:release": "node --test scripts/*.test.mjs",
+    "repo:check": "node scripts/check-repository.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "7.0.2"
+  },
+  "license": "MIT"
+}

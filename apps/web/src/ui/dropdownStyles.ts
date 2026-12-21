@@ -1,0 +1,7 @@
+export const dropdownControlClassName = 'rounded-lg border border-slate-200/90 bg-white/95 shadow-sm backdrop-blur-sm'
+export const dropdownTriggerClassName = 'app-dropdown-trigger flex min-w-0 cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-left text-xs font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:cursor-default disabled:opacity-50'
+export const dropdownSurfaceClassName = 'app-dropdown-surface overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-slate-700 shadow-lg'
+export const dropdownHeadingClassName = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400'
+export const dropdownItemClassName = 'app-dropdown-item flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-xs outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
+export const dropdownUnselectedItemClassName = 'text-slate-700 hover:bg-slate-50 focus-visible:bg-slate-50 data-[highlighted]:bg-slate-50'
+export const dropdownSelectedItemClassName = 'bg-indigo-50/80 font-semibold text-indigo-900 hover:bg-indigo-50/80 focus-visible:bg-indigo-50/80 data-[highlighted]:bg-indigo-50/80'

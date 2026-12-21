@@ -1,0 +1,12 @@
+name: canvyard
+version: 0.1.0
+description: Discover and orchestrate Canvyard projects and agents, receive results, and forward real screenshots.
+provides_tools:
+  - canvyard_discover
+  - canvyard_create_project
+  - canvyard_create_agent
+  - canvyard_context
+  - canvyard_dispatch
+  - canvyard_request
+  - canvyard_capture
+  - canvyard_add_to_dashboard

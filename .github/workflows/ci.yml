@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Audit the public Git index before installing dependencies
+        run: |
+          if [ -n "$RELEASE_PRIVACY_POLICY" ]; then
+            export CANVYARD_RELEASE_PRIVACY_POLICY="$RELEASE_PRIVACY_POLICY"
+          fi
+          node scripts/check-repository.mjs
+        env:
+          RELEASE_PRIVACY_POLICY: ${{ secrets.CANVYARD_RELEASE_PRIVACY_POLICY || secrets.AGENTBOX_RELEASE_PRIVACY_POLICY || secrets.TILEFLOCK_RELEASE_PRIVACY_POLICY }}
+        shell: bash
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm notices
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:hermes
+      - run: pnpm test:release
+      - run: pnpm build
+      - name: Audit public source and release privacy
+        run: |
+          if [ -n "$RELEASE_PRIVACY_POLICY" ]; then
+            export CANVYARD_RELEASE_PRIVACY_POLICY="$RELEASE_PRIVACY_POLICY"
+          fi
+          pnpm release:check
+          pnpm release:source --out "$RUNNER_TEMP/Canvyard-source.tar.gz"
+        env:
+          RELEASE_PRIVACY_POLICY: ${{ secrets.CANVYARD_RELEASE_PRIVACY_POLICY || secrets.AGENTBOX_RELEASE_PRIVACY_POLICY || secrets.TILEFLOCK_RELEASE_PRIVACY_POLICY }}
+        # An empty repository secret means a generic open-source checkout.
+        # Pass it to the scanner only when a deployment policy is configured.
+        shell: bash

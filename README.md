@@ -24,7 +24,10 @@ Describe what you want to achieve in plain language. Start with one agent, or gi
 | **Write and improve content** | “Turn these notes into a newsletter draft. Keep the tone friendly and make a short version for a social post.” Give another agent the draft to check clarity and unsupported claims. |
 | **Plan a project or event** | “Break this workshop into preparation tasks, dependencies and next steps. Add the first tasks to the task board.” Review the plan, assign work and send selected tasks to agents. |
 | **Explore data and build a dashboard** | “Use the CSV files in this folder to create a summary widget with filters and a chart.” Keep approved widgets from different projects together on a named dashboard. |
+| **Unlock Hermes’s potential** | With the optional Discord bridge configured, tell Hermes: “In my Planning project, ask Planner to turn the project notes into a checklist widget and send me a screenshot of the preview.” Hermes delegates to canvas agents and returns results to your conversation. [Set up the bridge](docs/hermes-bridge.md). |
 | **Turn an idea into a prototype** | “Build a landing page from this brief, then ask a connected reviewer to check the layout and wording.” Keep research, implementation and review in separate agent conversations. |
+
+Hermes can also be one of the agents on your canvas: use its existing profiles, models, skills and tools through [the optional ACP runtime](docs/hermes-bridge.md#hermes-as-an-optional-acp-agent).
 
 For data that changes over time, ask for a widget with a refresh interval and provide a data source the agent can access. Review and approve its fetch script before it runs; any required service access and credentials are configured by you. See [widgets and dashboards](docs/widgets.md).
 

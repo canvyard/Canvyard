@@ -84,6 +84,18 @@ export function arrowGeometry(editor: Editor, arrow: TLArrowShape): ArrowGeometr
   return { start, end, control, middle, path }
 }
 
+/** Bend in page space, retaining endpoint positions, bindings and routing direction. */
+export function moveArrowMidpoint(editor: Editor, id: TLShapeId, point: Point) {
+  const arrow=editor.getShape<TLArrowShape>(id)
+  if(arrow?.type!=='arrow'||editor.getIsReadonly()||editor.isShapeOrAncestorLocked(arrow)||!Number.isFinite(point.x)||!Number.isFinite(point.y))return
+  const {start,end}=arrowGeometry(editor,arrow)
+  const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy)
+  if(length<1e-8)return
+  const center={x:(start.x+end.x)/2,y:(start.y+end.y)/2}
+  const bend=(-(point.x-center.x)*dy+(point.y-center.y)*dx)/length
+  editor.updateShape<TLArrowShape>({id,type:'arrow',props:{bend:Math.abs(bend)<1e-8?0:bend}})
+}
+
 const MIN_PANE_WIDTH = 240
 const MIN_PANE_HEIGHT = 180
 const PANE_HEADER = 88

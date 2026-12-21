@@ -16,11 +16,17 @@ import { CanvasNavigationPanel } from './ui/CanvasNavigationPanel'
 import { CanvasDeletionDialog } from './ui/CanvasDeletionDialog'
 import { CanvasBackground, CanvasGrid } from './background/CanvasBackground'
 import { requestCanvasDeletion, canvasClipboardContent } from './canvasDeletion'
-import { getBoxPalette } from '../lib/palette'
 import { agentRouteKey, paneContextSlug, placePane } from '@canvyard/shared'
 import { agentRouteActivityAtom, openAgentConversationAtom, openChatForBox, openPaneContextIdAtom, openWidgetIdAtom } from '../state/appState'
 import { arrowGeometry, constrainContextPane, finishNodeDrop } from './engine/geometry.ts'
-import { drawingPaths } from './legacyDrawing.ts'
+import { CanvasAnnotation } from './CanvasAnnotation.tsx'
+import { CanvasLine } from './CanvasLine.tsx'
+import { ArrowBendHandle } from './ArrowBendHandle.tsx'
+import { beginCanvasText, createCanvasText, textFor } from './canvasText.ts'
+import { canvasInk, canvasStrokeWidth } from './canvasStyles.ts'
+import { snapCanvasMove, normalizeStroke, type AlignmentGuide } from './canvasGestures.ts'
+import { CanvasPanGesture, shiftWheelDelta } from './canvasPan.ts'
+import { CanvasContextMenu } from './ui/CanvasContextMenu'
 import { isAgentCardCollapsed, toggleAgentCardDisplay } from './agentCardDisplay'
 
 export type CanvasNode = Node<{ shape: TLShape | null }, 'item' | 'endpoint'>
@@ -29,76 +35,35 @@ const EMPTY_NODES: CanvasNode[] = []
 const NODE_TYPES = { item: CanvasItem, endpoint: Endpoint }
 const EDGE_TYPES = { connection: ConnectionEdge }
 
-function richTextText(value: unknown): string {
-  if (!value || typeof value !== 'object') return ''
-  const node = value as { text?: string; content?: unknown[]; type?: string }
-  if (typeof node.text === 'string') return node.text
-  return (Array.isArray(node.content) ? node.content : []).map(richTextText).join(node.type === 'doc' ? '\n' : '')
-}
-function textFor(shape: TLShape) { return String(shape.props['text'] ?? richTextText(shape.props['richText'])) }
 function shapeSize(shape: TLShape) {
-  return { width: Math.max(1, Number(shape.props['w']) || (shape.type === 'note' ? 200 : 240)), height: Math.max(1, Number(shape.props['h']) || (shape.type === 'text' ? 72 : 200)) }
+  return { width: Math.max(1, Number(shape.props['w']) || (shape.type === 'note' ? 200 : 240)), height: Math.max(1, Number(shape.props['h']) || (shape.type === 'text' ? 25 : 200)) }
 }
 function Endpoint() { return <><Handle type="source" position={Position.Right} /><Handle type="target" position={Position.Left} /></> }
-
-function Annotation({ shape }: { shape: TLShape }) {
-  const editor = useEditor()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
-  const locked = useValue('annotation lock', () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape), [editor, shape])
-  const palette = getBoxPalette(String(shape.props['color'] ?? 'black'))
-  const text = textFor(shape)
-  const ink = shape.props['color'] === 'black' ? '#1e293b' : shape.props['color'] === 'white' ? '#ffffff' : palette.dot
-  const finish = () => {
-    setEditing(false)
-    editor.setEditingShape(null)
-    if (locked || draft === text) return
-    editor.markHistoryStoppingPoint('edit annotation')
-    const richText = { type: 'doc', content: draft.split('\n').map(line => ({ type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [] })) }
-    editor.updateShape({ id: shape.id, type: shape.type, props: { text: draft, richText } })
-  }
-  const size = ({ s: 14, m: 20, l: 28, xl: 36 } as Record<string, number>)[String(shape.props['size'])] ?? 20
-  const asset = shape.props['assetId'] ? editor.store.get(String(shape.props['assetId'])) : undefined
-  const assetProps = asset?.['props'] as Record<string, unknown> | undefined
-  if (shape.type === 'image' && typeof assetProps?.['src'] === 'string') return <img alt={String(assetProps['name'] ?? 'Canvas image')} src={assetProps['src']} className="h-full w-full object-contain" draggable={false} />
-  if (shape.type === 'video' && typeof assetProps?.['src'] === 'string') return <video src={assetProps['src']} controls className="nodrag nowheel h-full w-full" />
-  if (shape.type === 'draw' || shape.type === 'line' || shape.type === 'highlight') {
-    const paths = drawingPaths(shape)
-    return <svg className="h-full w-full overflow-visible" aria-label="Saved drawing">{paths.map((points, i) => <polyline key={i} points={points.map(point => `${point.x},${point.y}`).join(' ')} fill={shape.props['isClosed'] && shape.props['fill'] !== 'none' ? palette.headerBg : 'none'} stroke={palette.dot} strokeWidth={shape.type === 'highlight' ? 12 : 3} strokeLinecap="round" strokeLinejoin="round" opacity={shape.type === 'highlight' ? .4 : 1} />)}</svg>
-  }
-  const note = shape.type === 'note'
-  const geometric = shape.type === 'geo'
-  const ellipse = shape.props['geo'] === 'ellipse' || shape.props['geo'] === 'oval'
-  return <div onDoubleClick={event => {
-    event.stopPropagation()
-    if (locked) return
-    setDraft(text); setEditing(true); editor.setEditingShape(shape.id)
-  }} className={`flex h-full w-full items-center justify-center whitespace-pre-wrap break-words p-3 ${note ? 'rounded-sm shadow-md' : geometric ? 'border-2' : ''}`}
-    style={{ color: note ? palette.headerText : ink, backgroundColor: note ? palette.headerBg : geometric && shape.props['fill'] !== 'none' ? palette.headerBg : 'transparent', borderColor: palette.dot, borderRadius: ellipse ? '50%' : undefined, fontSize: size, textAlign: String(shape.props['textAlign'] ?? 'start') as 'start', fontFamily: shape.props['font'] === 'mono' ? 'monospace' : 'inherit' }}>
-    {editing ? <textarea autoFocus aria-label="Edit canvas text" className="nodrag nowheel h-full w-full resize-none bg-transparent outline-none" value={draft} onChange={event => setDraft(event.target.value)} onBlur={finish} onPointerDown={event => event.stopPropagation()} onKeyDown={event => {
-      event.stopPropagation()
-      if (event.key === 'Escape') { setEditing(false); editor.setEditingShape(null) }
-      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) finish()
-    }} /> : text || <span className="text-slate-400">{shape.type === 'bookmark' || shape.type === 'embed' ? String(shape.props['url'] ?? 'Saved link') : locked ? '' : 'Double-click to edit'}</span>}
-  </div>
-}
 
 function CanvasItem({ data, selected }: NodeProps<CanvasNode>) {
   const editor = useEditor()
   const shape = data.shape!
   const locked = useValue('node locked', () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape), [editor, shape])
+  const editing = useValue('node editing', () => editor.getEditingShapeId() === shape.id, [editor, shape.id])
   const collapsed = shape.type === 'agent-box' && isAgentCardCollapsed(shape as AgentCardShape)
-  const resizable = selected && !locked && !collapsed && shape.type !== 'group'
-  return <div data-canvas-shape={shape.id} data-shape-type={shape.type} className={`canvas-item h-full w-full ${selected ? 'canvas-item-selected' : ''}`} style={{ opacity: shape.opacity, transform: editor.getShapePageTransform(shape).rotation ? `rotate(${editor.getShapePageTransform(shape).rotation}rad)` : undefined, transformOrigin: '0 0' }}>
-    <NodeResizer isVisible={resizable} minWidth={shape.type === 'agent-box' || shape.type === 'frame' || shape.type === 'widget-box' ? 240 : 40} minHeight={shape.type === 'frame' ? 180 : shape.type === 'agent-box' ? shape.meta['subagentTaskId'] ? 160 : 190 : shape.type === 'widget-box' ? 150 : 32}
-      onResizeStart={() => editor.beginHistoryGroup('resize canvas item')} onResizeEnd={() => { if (shape.type === 'frame') constrainContextPane(editor, shape.id); editor.endHistoryGroup() }} />
+  const line = shape.type === 'line'
+  const textResize=useRef<{pointer:number;x:number;width:number;zoom:number}|null>(null)
+  const resizable = selected && !editing && !locked && !collapsed && !line && shape.type !== 'group'
+  return <div data-canvas-shape={shape.id} data-shape-type={shape.type} className={`canvas-item h-full w-full ${line?'canvas-line-item':''} ${selected && !editing && !line ? 'canvas-item-selected' : ''}`} style={{ opacity: shape.opacity, transform: editor.getShapePageTransform(shape).rotation ? `rotate(${editor.getShapePageTransform(shape).rotation}rad)` : undefined, transformOrigin: '0 0', pointerEvents:line?'none':undefined }}>
+    {shape.type==='text'?resizable&&<button type="button" aria-label="Resize text width" className="canvas-text-width-handle nodrag nopan absolute right-0 top-1/2 z-10 -translate-y-1/2 translate-x-1/2"
+      onPointerDown={event=>{event.preventDefault();event.stopPropagation();textResize.current={pointer:event.pointerId,x:event.clientX,width:Number(shape.props['w']),zoom:editor.getZoomLevel()};event.currentTarget.setPointerCapture(event.pointerId);editor.beginHistoryGroup('wrap canvas text');editor.updateShape({id:shape.id,type:shape.type,props:{autoSize:false}})}}
+      onPointerMove={event=>{event.stopPropagation();const resize=textResize.current;if(resize&&resize.pointer===event.pointerId)editor.updateShape({id:shape.id,type:shape.type,props:{w:Math.max(24,resize.width+(event.clientX-resize.x)/resize.zoom)}})}}
+      onPointerUp={event=>{event.stopPropagation();textResize.current=null;editor.endHistoryGroup();if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)}}
+      onPointerCancel={()=>{textResize.current=null;editor.endHistoryGroup()}} onLostPointerCapture={()=>{if(textResize.current){textResize.current=null;editor.endHistoryGroup()}}}
+      onClick={event=>event.stopPropagation()} onKeyDown={event=>{event.stopPropagation();if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();editor.markHistoryStoppingPoint('wrap canvas text');editor.updateShape({id:shape.id,type:shape.type,props:{autoSize:false,w:Math.max(24,Number(shape.props['w'])+(event.key==='ArrowLeft'?-1:1)*(event.shiftKey?40:10))}})}}}/>:<NodeResizer isVisible={resizable} minWidth={shape.type === 'agent-box' || shape.type === 'frame' || shape.type === 'widget-box' ? 240 : 40} minHeight={shape.type === 'frame' ? 180 : shape.type === 'agent-box' ? shape.meta['subagentTaskId'] ? 160 : 190 : shape.type === 'widget-box' ? 150 : 32}
+      onResizeStart={() => editor.beginHistoryGroup('resize canvas item')} onResizeEnd={() => { if (shape.type === 'frame') constrainContextPane(editor, shape.id); editor.endHistoryGroup() }} />}
     {shape.type === 'agent-box' ? <AgentCardNode shape={shape as AgentCardShape} />
       : shape.type === 'widget-box' ? <WidgetBoxNode shape={shape as WidgetBoxShape} />
         : shape.type === 'frame' ? <ContextPaneNode shape={shape as TLFrameShape} />
-          : shape.type === 'group' ? <div className="h-full w-full rounded border border-dashed border-slate-300/50" /> : <Annotation shape={shape} />}
-    {<>
-      <Handle id="in" type="target" position={Position.Left} isConnectable={!locked} className="canvas-handle" />
-      <Handle id="out" type="source" position={Position.Right} isConnectable={!locked} className="canvas-handle" />
+          : shape.type === 'group' ? <div className="h-full w-full rounded border border-dashed border-slate-300/50" /> : line ? <CanvasLine shape={shape} selected={selected}/> : <CanvasAnnotation shape={shape} />}
+    {!editing && <>
+      <Handle id="in" type="target" position={Position.Left} isConnectable={!locked&&!line} className={`canvas-handle ${line?'canvas-line-connection-handle':''}`} />
+      <Handle id="out" type="source" position={Position.Right} isConnectable={!locked&&!line} className={`canvas-handle ${line?'canvas-line-connection-handle':''}`} />
     </>}
   </div>
 }
@@ -121,12 +86,12 @@ function ConnectionEdge({ id, data, markerStart, markerEnd, selected }: EdgeProp
   const labelX = middle.x, labelY = middle.y
   const dominant = activity.toSorted((a,b) => b.route.running - a.route.running || b.route.queued - a.route.queued)[0]
   const status = dominant ? (dominant.route.active ?? dominant.route.latest).status : ''
-  const color = ({running:'#6366f1',queued:'#b77907',delivered:'#059669',failed:'#e11d48',cancelled:'#64748b'} as Record<string,string>)[status] ?? getBoxPalette(arrow.props.color).dot
+  const color = ({running:'#6366f1',queued:'#b77907',delivered:'#059669',failed:'#e11d48',cancelled:'#64748b'} as Record<string,string>)[status] ?? canvasInk(arrow.props.color)
   return <>
-    <BaseEdge id={id} path={path} {...(markerStart ? {markerStart} : {})} {...(markerEnd ? {markerEnd} : {})} style={{ stroke: selected ? '#4f46e5' : color, strokeWidth: selected ? 3 : 2, opacity: arrow.opacity, strokeDasharray: status === 'running' || status === 'queued' || arrow.props.dash === 'dashed' ? '7 5' : undefined }} className={status === 'running' ? 'agent-arrow-running' : undefined} />
+    <BaseEdge id={id} path={path} {...(markerStart ? {markerStart} : {})} {...(markerEnd ? {markerEnd} : {})} style={{ stroke: color, strokeWidth: canvasStrokeWidth(arrow.props.size), filter:selected?'drop-shadow(0 0 2px #818cf8)':undefined, opacity: arrow.opacity, strokeDasharray: status === 'running' || status === 'queued' || arrow.props.dash === 'dashed' ? '7 5' : undefined }} className={status === 'running' ? 'agent-arrow-running' : undefined} />
     <EdgeLabelRenderer>{selected && !locked && (['start','end'] as const).map(terminal => {
       const point = terminal === 'start' ? start : end
-      return <button key={terminal} type="button" aria-label={`Move arrow ${terminal}`} className="nodrag nopan absolute h-3 w-3 cursor-crosshair rounded-full border-2 border-indigo-500 bg-white"
+      return <button key={terminal} type="button" aria-label={`Move arrow ${terminal}`} className="canvas-arrow-endpoint nodrag nopan absolute h-3 w-3 cursor-crosshair rounded-full border-2 border-indigo-500 bg-white"
         style={{ transform:`translate(-50%, -50%) translate(${point.x}px,${point.y}px)`, pointerEvents:'all' }}
         onPointerDown={event => {
           event.preventDefault(); event.stopPropagation()
@@ -153,7 +118,7 @@ function ConnectionEdge({ id, data, markerStart, markerEnd, selected }: EdgeProp
           }
           editor.endHistoryGroup()
         }} onPointerCancel={() => editor.endHistoryGroup()} />
-    })}{activity.map((direction, index) => {
+    })}{selected&&!locked&&<ArrowBendHandle key="midpoint" arrow={arrow} point={middle}/>}{activity.map((direction, index) => {
       const delivery = direction.route.active ?? direction.route.latest
       const from = editor.getShape(direction.from), to = editor.getShape(direction.to)
       return <button key={direction.from} type="button" data-testid="arrow-activity" data-arrow-id={arrow.id} data-from-box={direction.from} data-to-box={direction.to} data-status={delivery.status}
@@ -174,7 +139,8 @@ function createConnection(editor: Editor, from: string, to: string) {
   const id = createShapeId()
   editor.markHistoryStoppingPoint('connect canvas items')
   editor.run(() => {
-    editor.createShape<TLArrowShape>({ id, type:'arrow',x:start.x,y:start.y,props:{start:{x:0,y:0},end:{x:end.x-start.x,y:end.y-start.y},color:'violet'} })
+    const {opacity,...style}=editor.getStyleForNextShape('arrow')
+    editor.createShape<TLArrowShape>({ id, type:'arrow',x:start.x,y:start.y,opacity,props:{...style,start:{x:0,y:0},end:{x:end.x-start.x,y:end.y-start.y}} })
     editor.createBindings([
       { id:createBindingId(),type:'arrow',fromId:id,toId:from,props:{terminal:'start',normalizedAnchor:{x:.5,y:.5},isExact:false,isPrecise:true} },
       { id:createBindingId(),type:'arrow',fromId:id,toId:to,props:{terminal:'end',normalizedAnchor:{x:.5,y:.5},isExact:false,isPrecise:true} },
@@ -184,6 +150,7 @@ function createConnection(editor: Editor, from: string, to: string) {
 }
 
 function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;onMount:(editor:Editor|null)=>void}) {
+  const pan = useMemo(() => new CanvasPanGesture(editor), [editor])
   const flow = useReactFlow<CanvasNode,CanvasEdge>()
   const flowRef = useRef(flow)
   flowRef.current = flow
@@ -191,10 +158,21 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
   const groupDrag = useRef<{ id: string; point: Point; x: number; y: number; pointer: number } | null>(null)
   const [arrowStart, setArrowStart] = useState<{id:string|null;point:Point}|null>(null)
   const [pointer, setPointer] = useState<Point|null>(null)
+  const [guides, setGuides] = useState<AlignmentGuide[]>([])
+  const [stroke, setStroke] = useState<Point[]>([])
+  const [contextMenu, setContextMenu] = useState<{x:number;y:number;point:Point}|null>(null)
+  const closeContextMenu = useCallback(() => { setContextMenu(null); ref.current?.focus({preventScroll:true}) }, [])
+  type Gesture = { pointer:number; start:Point; screen:Point; points:Point[]; tool:string; id:string|null; completing:boolean }
+  const gesture = useRef<Gesture|null>(null)
+  const suppressClick = useRef(false)
+  const altPressed = useRef(false)
+  const spaceTool = useRef<string|null>(null)
   const shapes = useValue('canvas records', () => editor.getCurrentPageShapes(), [editor])
   const selected = useValue('canvas selection', () => editor.getSelectedShapeIds(), [editor])
+  const editingId = useValue('canvas editing shape', () => editor.getEditingShapeId(), [editor])
   const tool = useValue('active tool', () => editor.getCurrentToolId(), [editor])
   const viewport = useValue('canvas viewport', () => editor.getViewport(), [editor])
+  const nextStyle = useValue('drawing style', () => editor.getStyleForNextShape(tool), [editor,tool])
   const revision = useValue('canvas records revision', () => editor.store.revision.get(), [editor])
   useLayoutEffect(() => {
     editor.attachContainer(ref.current)
@@ -205,15 +183,34 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
     return () => {onMount(null);editor.setViewportHandler(null);editor.attachContainer(null)}
   }, [editor,onMount])
   useEffect(() => { editor.updateInstanceState({isReadonly:locked}); if(locked)setArrowStart(null) },[editor,locked])
-  useEffect(() => {setArrowStart(null)},[tool])
+  useEffect(() => {setArrowStart(null);setPointer(null)},[tool])
+  useEffect(()=>{
+    const container=ref.current
+    if(!container)return
+    const wheel=(event:WheelEvent)=>{
+      if(!(event.target instanceof Element)||!event.target.closest('.react-flow')||event.target.closest('.nowheel,input,textarea,select,iframe,[contenteditable="true"]'))return
+      const delta=shiftWheelDelta(event,container.clientWidth)
+      if(delta===null)return
+      event.preventDefault();event.stopPropagation()
+      const viewport=editor.getViewport()
+      editor.panTo({x:viewport.x-delta,y:viewport.y})
+    }
+    container.addEventListener('wheel',wheel,{capture:true,passive:false})
+    return()=>container.removeEventListener('wheel',wheel,true)
+  },[editor])
 
   const {nodes,edges} = useMemo(() => {
     const selection = new Set(selected)
     const nodes:CanvasNode[] = shapes.filter(shape=>shape.type!=='arrow').map(shape=>{
       const transform=editor.getShapePageTransform(shape)
       const position=transform.applyToPoint({x:0,y:0})
-      return {id:shape.id,type:'item',position,data:{shape},...shapeSize(shape),selected:selection.has(shape.id),draggable:!locked&&!editor.isShapeOrAncestorLocked(shape)&&tool==='select',selectable:tool==='select',connectable:!locked,
-        zIndex:shape.type==='frame'?-100:shape.type==='group'?-50:1, ...(shape.type==='frame'?{dragHandle:'.canvas-pane-drag-handle'}:{})}
+      const size=shapeSize(shape)
+      // These handles have fixed positions. Supplying their bounds keeps edges
+      // mounted during record updates and while text editing hides the DOM handles.
+      return {id:shape.id,type:'item',position,data:{shape},...size,
+        handles:[{id:'in',type:'target',position:Position.Left,x:-5,y:size.height/2-5,width:10,height:10},{id:'out',type:'source',position:Position.Right,x:size.width-5,y:size.height/2-5,width:10,height:10}],
+        selected:selection.has(shape.id)&&shape.id!==editingId,draggable:!locked&&!editor.isShapeOrAncestorLocked(shape)&&tool==='select'&&shape.id!==editingId,selectable:tool==='select'&&shape.id!==editingId,connectable:!locked&&shape.id!==editingId,
+        zIndex:shape.type==='frame'?-100:shape.type==='group'?-50:1, ...(shape.type==='line'?{className:'canvas-line-node',style:{pointerEvents:'none'}}:{}), ...(shape.type==='frame'?{dragHandle:'.canvas-pane-drag-handle'}:{})}
     })
     const edges:CanvasEdge[]=[]
     for (const shape of shapes) {
@@ -225,24 +222,33 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
         if(binding&&nodes.some(node=>node.id===binding.toId))return binding.toId
         const id=`endpoint:${shape.id}:${terminal}`
         const position=transform.applyToPoint(arrow.props[terminal]??{x:0,y:0})
-        nodes.push({id,type:'endpoint',position,data:{shape:null},width:1,height:1,draggable:false,selectable:false,connectable:false,style:{opacity:0,pointerEvents:'none'}})
+        // Free arrow anchors have fixed dimensions and need no DOM measurement.
+        nodes.push({id,type:'endpoint',position,data:{shape:null},width:1,height:1,
+          handles:[{type:'source',position:Position.Right,x:1,y:0,width:1,height:1},{type:'target',position:Position.Left,x:0,y:0,width:1,height:1}],
+          draggable:false,selectable:false,connectable:false,style:{opacity:0,pointerEvents:'none'}})
         return id
       })
-      const marker=(head:string)=>head==='none'?undefined:{type:head==='arrow'?MarkerType.Arrow:MarkerType.ArrowClosed,color:getBoxPalette(arrow.props.color).dot,width:18,height:18}
+      const marker=(head:string)=>head==='none'?undefined:{type:head==='arrow'?MarkerType.Arrow:MarkerType.ArrowClosed,color:canvasInk(arrow.props.color),width:18,height:18}
       edges.push({id:shape.id,type:'connection',source:ends[0]!,target:ends[1]!,sourceHandle:ends[0]!.startsWith('endpoint:')?null:'out',targetHandle:ends[1]!.startsWith('endpoint:')?null:'in',data:{shape:arrow},selected:selection.has(shape.id),selectable:tool==='select',...(marker(arrow.props.arrowheadStart)?{markerStart:marker(arrow.props.arrowheadStart)!}:{}),...(marker(arrow.props.arrowheadEnd)?{markerEnd:marker(arrow.props.arrowheadEnd)!}:{})})
     }
     return {nodes,edges}
-  },[editor,shapes,selected,locked,tool,revision])
+  },[editor,shapes,selected,editingId,locked,tool,revision])
 
   const onNodesChange=useCallback((changeset:NodeChangeset<CanvasNode>)=>{
     const changes = [...changeset]
     const selectChanges=changes.filter(change=>change.type==='select')
     if(selectChanges.length){const ids=new Set(editor.getSelectedShapeIds());for(const change of selectChanges)if(change.type==='select'){if(change.selected)ids.add(change.id);else ids.delete(change.id)}editor.select(...ids)}
     if(editor.getIsReadonly())return
+    const positions = changes.filter(change => change.type === 'position' && change.position && change.dragging !== undefined)
+    const first = positions[0]
+    const movingIds = positions.map(change => change.id)
+    const snap = first?.type === 'position' && first.position && !altPressed.current
+      ? snapCanvasMove(editor, first.id, first.position, movingIds, editor.getViewport().zoom) : {dx:0,dy:0,guides:[]}
+    if (positions.length) setGuides(positions.some(change=>change.type==='position'&&change.dragging) ? snap.guides : [])
     editor.run(()=>{
       for(const change of changes){
         if(change.type==='position'&&change.position){const shape=editor.getShape(change.id);if(!shape||editor.isShapeOrAncestorLocked(shape))continue
-          const point=editor.getShapePageTransform(shape.parentId).invert().applyToPoint(change.position)
+          const point=editor.getShapePageTransform(shape.parentId).invert().applyToPoint({x:change.position.x+(change.dragging!==undefined?snap.dx:0),y:change.position.y+(change.dragging!==undefined?snap.dy:0)})
           editor.updateShape({id:shape.id,type:shape.type,x:point.x,y:point.y})
         }else if(change.type==='dimensions'&&change.dimensions&&change.resizing){const shape=editor.getShape(change.id);if(shape&&!editor.isShapeOrAncestorLocked(shape))editor.updateShape({id:shape.id,type:shape.type,props:{w:change.dimensions.width,h:change.dimensions.height}})}
       }
@@ -255,12 +261,15 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
 
   const placeShape=(type:string,point:Point)=>{
     if(editor.getIsReadonly())return
+    if(type==='text'){const id=createCanvasText(editor,point);if(id)dropIntoPane(id);return}
     const id=createShapeId()
+    const style=editor.getStyleForNextShape(type)
+    const {opacity,...styleProps}=style
     const size=type==='frame'?{w:560,h:360}:type==='note'?{w:200,h:200}:type==='text'?{w:240,h:72}:{w:320,h:260}
-    let position={x:point.x-size.w/2,y:point.y-size.h/2}
+    let position=type==='text'?{x:point.x-12,y:point.y-12}:{x:point.x-size.w/2,y:point.y-size.h/2}
     if(type==='frame')position=placePane({...position,...size},editor.getCurrentPageShapes().filter(s=>s.type==='frame').map(s=>({x:s.x,y:s.y,w:Number(s.props['w']),h:Number(s.props['h'])})))
     editor.markHistoryStoppingPoint('create canvas item')
-    editor.run(() => { editor.createShape({id,type,...position,props:{...size,...(type==='frame'?{name:'Sub-context'}:type==='agent-box'?{title:`Agent Session ${editor.getCurrentPageShapes().filter(s=>s.type==='agent-box').length+1}`}:{text:'',color:type==='note'?'yellow':'black'})},meta:type==='frame'?{subcontextSlug:paneContextSlug(id)}:{}})
+    editor.run(() => { editor.createShape({id,type,...position,opacity,props:{...size,...styleProps,...(type==='frame'?{name:'Sub-context'}:type==='agent-box'?{title:`Agent Session ${editor.getCurrentPageShapes().filter(s=>s.type==='agent-box').length+1}`}:{text:'',color:style.color})},meta:type==='frame'?{subcontextSlug:paneContextSlug(id)}:{}})
       if(type==='frame') {
         const paneBounds = editor.getShapePageBounds(id)!
         for (const shape of editor.getCurrentPageShapes()) {
@@ -269,30 +278,46 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       } else dropIntoPane(id)
       editor.select(id)
     })
-    editor.setCurrentTool('select')
+    if(type!=='note'||!editor.getIsToolLocked())editor.setCurrentTool('select')
+    if(type==='note')beginCanvasText(editor,id)
   }
   const dropIntoPane=(id:string) => finishNodeDrop(editor,id)
-  const arrowClick=(point:Point,id:string|null)=>{
-    if(!arrowStart){setArrowStart({point,id});return}
-    if(arrowStart.id&&id)createConnection(editor,arrowStart.id,id)
-    else{
-      const arrow=createShapeId();editor.markHistoryStoppingPoint('draw arrow');editor.run(()=>{
-        editor.createShape<TLArrowShape>({id:arrow,type:'arrow',x:arrowStart.point.x,y:arrowStart.point.y,props:{start:{x:0,y:0},end:{x:point.x-arrowStart.point.x,y:point.y-arrowStart.point.y}}})
-        for(const [terminal,target] of [['start',arrowStart.id],['end',id]] as const)if(target)editor.createBindings([{id:createBindingId(),type:'arrow',fromId:arrow,toId:target,props:{terminal,normalizedAnchor:{x:.5,y:.5},isExact:false,isPrecise:true}}])
-      });editor.select(arrow)
-    }
-    setArrowStart(null);editor.setCurrentTool('select')
+  const targetAt=(point:Point)=>editor.getCurrentPageShapes().reverse()
+    .sort((a,b)=>Number(a.type==='frame'||a.type==='group')-Number(b.type==='frame'||b.type==='group'))
+    .find(shape=>shape.type!=='arrow'&&!editor.isShapeOrAncestorLocked(shape)&&editor.getShapePageBounds(shape)?.containsPoint(point))?.id??null
+  const finishArrow=(start:{point:Point;id:string|null},point:Point,id:string|null)=>{
+    if(editor.getIsReadonly())return
+    if(start.id&&start.id===id)return
+    const arrow=createShapeId();editor.markHistoryStoppingPoint('draw arrow');editor.run(()=>{
+      const {opacity,...style}=editor.getStyleForNextShape('arrow')
+      editor.createShape<TLArrowShape>({id:arrow,type:'arrow',x:start.point.x,y:start.point.y,opacity,props:{...style,start:{x:0,y:0},end:{x:point.x-start.point.x,y:point.y-start.point.y}}})
+      for(const [terminal,target] of [['start',start.id],['end',id]] as const)if(target)editor.createBindings([{id:createBindingId(),type:'arrow',fromId:arrow,toId:target,props:{terminal,normalizedAnchor:{x:.5,y:.5},isExact:false,isPrecise:true}}])
+    });editor.select(arrow)
+    setArrowStart(null);setPointer(null);if(!editor.getIsToolLocked())editor.setCurrentTool('select')
+  }
+  const cancelGesture=()=>{
+    const panPointer=pan.pointerId
+    pan.cancel()
+    if(panPointer!==undefined&&ref.current?.hasPointerCapture(panPointer))ref.current.releasePointerCapture(panPointer)
+    const current=gesture.current
+    if(current&&ref.current?.hasPointerCapture(current.pointer))ref.current.releasePointerCapture(current.pointer)
+    gesture.current=null;setStroke([]);setArrowStart(null);setPointer(null);setGuides([])
+    groupDrag.current=null;editor.setInputState({isDragging:false,isPanning:false});editor.endHistoryGroup()
   }
 
   useEffect(()=>{
     const container=ref.current
     if(!container)return
-    const editable=(target:EventTarget|null)=>target instanceof Element&&Boolean(target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],[role="dialog"],[role="combobox"]'))
+    const editable=(target:EventTarget|null)=>target instanceof Element&&Boolean(target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],[role="dialog"],[role="combobox"],[role="menu"]'))
     const keydown=(event:KeyboardEvent)=>{
-      if(editable(event.target)||editor.menus.hasAnyOpenMenus())return
+      altPressed.current=event.altKey
+      const active=container.ownerDocument.activeElement
+      if(!container.contains(active)&&!(active===container.ownerDocument.body&&editor.getInstanceState().isFocused))return
+      if(editable(event.target)||editor.getEditingShapeId()||editor.menus.hasAnyOpenMenus())return
       const key=event.key.toLowerCase(),mod=event.ctrlKey||event.metaKey
-      if(key==='escape'){setArrowStart(null);editor.cancel();editor.select();return}
-      if(key===' '){if(event.target instanceof Element&&event.target.closest('button,a,[role="button"]'))return;event.preventDefault();editor.setCurrentTool('hand');return}
+      if(key.startsWith('arrow')&&event.target instanceof Element&&event.target.closest('[data-canvas-point-handle]'))return
+      if(key==='escape'){event.preventDefault();cancelGesture();setContextMenu(null);editor.cancel();editor.setCurrentTool('select');editor.select();return}
+      if(key===' '){if(event.target instanceof Element&&event.target.closest('button,a,[role="button"]'))return;event.preventDefault();if(!event.repeat&&spaceTool.current===null)spaceTool.current=editor.getCurrentToolId();editor.setCurrentTool('hand');return}
       if(mod&&key==='a'){event.preventDefault();editor.select(...editor.getCurrentPageShapes().map(s=>s.id));return}
       if(mod&&key==='c'){event.preventDefault();void handleNativeOrMenuCopy(editor);return}
       if(editor.getIsReadonly())return
@@ -301,13 +326,14 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       if(mod&&key==='y'){event.preventDefault();editor.redo();return}
       if(mod&&key==='d'){event.preventDefault();editor.duplicateShapes(editor.getSelectedShapeIds());return}
       if(mod&&key==='g'){event.preventDefault();if(event.shiftKey)editor.ungroupShapes(editor.getSelectedShapeIds());else editor.groupShapes(editor.getSelectedShapeIds());return}
-      if(!mod&&!event.altKey){const next=({v:'select',h:'hand',b:'agent-box',n:'note',t:'text',f:'frame',a:'arrow',e:'eraser'} as Record<string,string>)[key];if(next){event.preventDefault();editor.setCurrentTool(next);return}}
+      if(!mod&&!event.altKey){const next=({v:'select',h:'hand',b:'agent-box',n:'note',t:'text',f:'frame',a:'arrow',d:'draw',l:'line',p:'highlight',e:'eraser'} as Record<string,string>)[key];if(next){event.preventDefault();editor.setCurrentTool(next);return}}
       if(key.startsWith('arrow')){event.preventDefault();const step=event.shiftKey?10:1;const dx=key==='arrowleft'?-step:key==='arrowright'?step:0,dy=key==='arrowup'?-step:key==='arrowdown'?step:0;editor.markHistoryStoppingPoint('nudge selection');editor.updateShapes(editor.getSelectedShapes().map(s=>({id:s.id,type:s.type,x:s.x+dx,y:s.y+dy})))}
     }
-    const keyup=(event:KeyboardEvent)=>{if(event.key===' '&&!editable(event.target))editor.setCurrentTool('select')}
+    const keyup=(event:KeyboardEvent)=>{altPressed.current=event.altKey;if(event.key===' '&&spaceTool.current!==null){editor.setCurrentTool(spaceTool.current);spaceTool.current=null}}
     const paste=(event:ClipboardEvent)=>{if(editable(event.target)||editor.getIsReadonly())return;const text=event.clipboardData?.getData('text/plain');if(!text)return;if(pasteCanvasContent(editor,text))event.preventDefault()}
-    container.addEventListener('keydown',keydown);container.addEventListener('keyup',keyup);container.addEventListener('paste',paste)
-    return()=>{container.removeEventListener('keydown',keydown);container.removeEventListener('keyup',keyup);container.removeEventListener('paste',paste)}
+    const document=container.ownerDocument
+    document.addEventListener('keydown',keydown,true);document.addEventListener('keyup',keyup);container.addEventListener('paste',paste)
+    return()=>{document.removeEventListener('keydown',keydown,true);document.removeEventListener('keyup',keyup);container.removeEventListener('paste',paste)}
   },[editor])
 
   useEffect(() => {
@@ -331,9 +357,33 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
   },[editor])
 
   return <div ref={ref} data-testid="flow-canvas" className={`relative h-full w-full outline-none canvas-tool-${tool}`} tabIndex={0}
+    onContextMenuCapture={event=>{
+      if(!(event.target instanceof Element)||event.target.closest('button,input,textarea,select,[contenteditable="true"],iframe,[role="toolbar"],[role="menu"]'))return
+      if(event.ctrlKey){event.preventDefault();return}
+      event.preventDefault();event.stopPropagation();ref.current?.focus({preventScroll:true})
+      const shapeId=event.target.closest('[data-canvas-shape]')?.getAttribute('data-canvas-shape')??event.target.closest('.react-flow__edge')?.getAttribute('data-id')
+      if(shapeId&&!editor.getSelectedShapeIds().includes(shapeId))editor.select(shapeId)
+      else if(!shapeId)editor.select()
+      const rect=event.currentTarget.getBoundingClientRect()
+      setContextMenu({x:Math.max(4,Math.min(event.clientX-rect.left,rect.width-216)),y:Math.max(4,Math.min(event.clientY-rect.top,rect.height-330)),point:editor.screenToPage({x:event.clientX,y:event.clientY})})
+    }}
+    onClickCapture={event=>{if(suppressClick.current){suppressClick.current=false;if(!(event.target instanceof Element)||!event.target.closest('button,input,textarea,select,[role="toolbar"],[role="menu"]')){event.preventDefault();event.stopPropagation()}}}}
     onPointerDownCapture={event => {
       editor.updateInstanceState({isFocused:true})
-      if (locked || tool !== 'select' || event.button !== 0 || !(event.target instanceof Element) || event.target.closest('button,input,textarea,select,[contenteditable="true"],.react-flow__handle')) return
+      if((event.button!==0&&!(event.ctrlKey&&event.button===2))||!(event.target instanceof Element)||event.target.closest('button,input,textarea,select,[contenteditable="true"],iframe,[role="toolbar"],[role="menu"],.react-flow__resize-control'))return
+      event.currentTarget.focus({preventScroll:true})
+      altPressed.current=event.altKey
+      if(pan.begin(event)){event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);return}
+      if(!locked&&['draw','line','highlight','arrow'].includes(tool)){
+        event.preventDefault();event.stopPropagation();suppressClick.current=false
+        const point=editor.screenToPage({x:event.clientX,y:event.clientY})
+        const start=tool==='arrow'&&arrowStart?arrowStart:{point,id:targetAt(point)}
+        gesture.current={pointer:event.pointerId,start:start.point,screen:{x:event.clientX,y:event.clientY},points:[point],tool,id:start.id,completing:!!arrowStart}
+        event.currentTarget.setPointerCapture(event.pointerId)
+        if(tool==='arrow'){setArrowStart(start);setPointer(point)}else setStroke([point])
+        return
+      }
+      if (locked || tool !== 'select' || event.target.closest('.react-flow__handle')) return
       const id = event.target.closest('[data-canvas-shape]')?.getAttribute('data-canvas-shape')
       let shape = id ? editor.getShape(id) : undefined
       if (!shape) return
@@ -345,68 +395,112 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
         shape = editor.getShape(shape.parentId)
       }
       if (!group || editor.isShapeOrAncestorLocked(group)) return
-      event.stopPropagation()
-      event.preventDefault()
-      event.currentTarget.focus({preventScroll:true})
-      editor.select(group.id)
+      event.stopPropagation();event.preventDefault();editor.select(group.id)
       editor.beginHistoryGroup('move group')
       groupDrag.current = {id:group.id,x:group.x,y:group.y,point:editor.screenToPage({x:event.clientX,y:event.clientY}),pointer:event.pointerId}
       event.currentTarget.setPointerCapture(event.pointerId)
     }}
     onPointerMove={event => {
-      if (arrowStart) setPointer(flow.screenToFlowPosition({x:event.clientX,y:event.clientY}))
+      altPressed.current=event.altKey
+      if(pan.move(event))return
+      const point=editor.screenToPage({x:event.clientX,y:event.clientY})
+      if (arrowStart) setPointer(point)
+      const current=gesture.current
+      if(current){
+        if(current.tool==='arrow'){setPointer(point);return}
+        if(current.tool==='line')current.points=[current.start,event.shiftKey?Math.abs(point.x-current.start.x)>Math.abs(point.y-current.start.y)?{x:point.x,y:current.start.y}:{x:current.start.x,y:point.y}:point]
+        else if(Math.hypot(point.x-current.points.at(-1)!.x,point.y-current.points.at(-1)!.y)*viewport.zoom>=1)current.points.push(point)
+        setStroke([...current.points]);return
+      }
       const drag = groupDrag.current
       const group = drag ? editor.getShape(drag.id) : undefined
       if (!drag || !group) return
       const inverse = editor.getShapePageTransform(group.parentId).invert()
       const start = inverse.applyToPoint(drag.point)
-      const point = inverse.applyToPoint(editor.screenToPage({x:event.clientX,y:event.clientY}))
-      editor.updateShape({id:group.id,type:'group',x:drag.x+point.x-start.x,y:drag.y+point.y-start.y})
+      const local = inverse.applyToPoint(point)
+      const next={x:drag.x+local.x-start.x,y:drag.y+local.y-start.y}
+      const page=editor.getShapePageTransform(group.parentId).applyToPoint(next)
+      const snap=event.altKey?{dx:0,dy:0,guides:[]}:snapCanvasMove(editor,group.id,page,[group.id],viewport.zoom)
+      const snapped=inverse.applyToPoint({x:page.x+snap.dx,y:page.y+snap.dy})
+      setGuides(snap.guides);editor.updateShape({id:group.id,type:'group',...snapped})
     }}
     onPointerUp={event => {
+      if(pan.end(event.pointerId)){suppressClick.current=true;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);return}
+      const current=gesture.current
+      if(current){
+        gesture.current=null;suppressClick.current=true
+        if(event.currentTarget.hasPointerCapture(current.pointer))event.currentTarget.releasePointerCapture(current.pointer)
+        const point=editor.screenToPage({x:event.clientX,y:event.clientY})
+        if(current.tool==='arrow'){
+          if(current.completing||Math.hypot(event.clientX-current.screen.x,event.clientY-current.screen.y)>4)finishArrow({point:current.start,id:current.id},point,targetAt(point))
+          return
+        }
+        if(!editor.getIsReadonly()){
+          if(current.points.length===1)current.points.push({x:current.start.x+.1,y:current.start.y+.1})
+          const normalized=normalizeStroke(current.points)
+          const id=createShapeId();editor.markHistoryStoppingPoint('draw on canvas')
+          const {opacity,...style}=editor.getStyleForNextShape(current.tool)
+          editor.createShape({id,type:current.tool,x:normalized.x,y:normalized.y,opacity,props:{...style,w:normalized.w,h:normalized.h,drawWidth:normalized.w,drawHeight:normalized.h,...(current.tool==='line'?{points:normalized.points}:{segments:[{type:'free',points:normalized.points}]}),fill:'none'}})
+          dropIntoPane(id);editor.select(id)
+        }
+        setStroke([]);if(!editor.getIsToolLocked())editor.setCurrentTool('select');return
+      }
       const drag = groupDrag.current
       if (!drag) return
-      groupDrag.current = null
+      groupDrag.current = null;suppressClick.current=true;setGuides([])
       if (event.currentTarget.hasPointerCapture(drag.pointer)) event.currentTarget.releasePointerCapture(drag.pointer)
-      finishNodeDrop(editor,drag.id)
-      editor.endHistoryGroup()
+      finishNodeDrop(editor,drag.id);editor.endHistoryGroup()
     }}
-    onPointerCancel={() => { groupDrag.current = null; editor.endHistoryGroup() }}>
+    onPointerCancel={cancelGesture} onLostPointerCapture={event=>{pan.end(event.pointerId)}}>
     <CanvasBackground />
     <CanvasGrid x={viewport.x/viewport.zoom} y={viewport.y/viewport.zoom} z={viewport.zoom} size={20} />
     <ReactFlow<CanvasNode,CanvasEdge> nodes={nodes.length?nodes:EMPTY_NODES} edges={edges} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
-      defaultViewport={editor.getViewport()} onMove={(_event,next)=>editor.setViewport(next)} minZoom={.05} maxZoom={4} deleteKeyCode={null} connectionMode={ConnectionMode.Loose}
+      defaultViewport={editor.getViewport()} onViewportChange={next=>editor.setViewport(next)} minZoom={.05} maxZoom={4} deleteKeyCode={null} connectionMode={ConnectionMode.Loose}
       elevateNodesOnSelect={false} nodesDraggable={!locked&&tool==='select'} nodesConnectable={!locked} elementsSelectable={tool==='select'} selectionOnDrag={tool==='select'} selectionMode={SelectionMode.Partial} multiSelectionKeyCode={['Meta','Control','Shift']}
-      panOnDrag={tool==='hand'?[0,1,2]:[1,2]} panOnScroll={false} zoomOnScroll zoomOnDoubleClick={false} zoomOnPinch preventScrolling
+      panOnDrag={tool==='hand'?[0,1,2]:[1,2]} panOnScroll panOnScrollSpeed={1} zoomOnScroll={false} zoomActivationKeyCode="Control" zoomOnDoubleClick={false} zoomOnPinch preventScrolling
       onConnect={(connection:Connection)=>{if(connection.source&&connection.target)createConnection(editor,connection.source,connection.target)}}
-      onPaneClick={event=>{ref.current?.focus({preventScroll:true});const point=flow.screenToFlowPosition({x:event.clientX,y:event.clientY});if(tool==='arrow')arrowClick(point,null);else if(!['select','hand','eraser'].includes(tool))placeShape(tool,point)}}
+      onPaneClick={event=>{ref.current?.focus({preventScroll:true});if(event.detail>1)return;const point=flow.screenToFlowPosition({x:event.clientX,y:event.clientY});if(!['select','hand','eraser','arrow','draw','line','highlight'].includes(tool))placeShape(tool,point)}}
       onNodeClick={(event,node)=>{
         const shape=node.data.shape;if(!shape)return
         const point=flow.screenToFlowPosition({x:event.clientX,y:event.clientY})
-        if(tool==='arrow'){arrowClick(point,shape.id);return}
+        if(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable="true"],button'))return
+        ref.current?.focus({preventScroll:true})
+        if(['arrow','draw','line','highlight'].includes(tool))return
         if(tool==='eraser'&&!locked){requestCanvasDeletion(editor,[shape.id]);return}
+        if(tool==='text'&&['text','note','geo'].includes(shape.type)){beginCanvasText(editor,shape.id);return}
         if(!['select','hand'].includes(tool)){placeShape(tool,point);return}
         if(tool!=='select')return
         if(shape.type==='widget-box'&&(Number(shape.props['w'])<480||Number(shape.props['h'])<320))openWidgetIdAtom.set(String(shape.props['widgetId']))
         if(shape.type==='agent-box'&&shape.meta['subagentTaskId'])openChatForBox(shape.id)
       }}
+      onDoubleClick={event=>{if(tool!=='select'||locked||!(event.target instanceof Element)||!event.target.closest('.react-flow__pane'))return;event.preventDefault();placeShape('text',editor.screenToPage({x:event.clientX,y:event.clientY}))}}
       onNodeDoubleClick={(_event,node)=>{
         const shape=node.data.shape;if(!shape)return
         if(shape.type==='frame'){if(!locked)openPaneContextIdAtom.set(shape.id)}
         else if(shape.type==='agent-box'&&isAgentCardCollapsed(shape as AgentCardShape)&&!locked){const change=toggleAgentCardDisplay(shape as AgentCardShape);if(change){editor.markHistoryStoppingPoint('expand agent');editor.updateShape({id:shape.id,type:shape.type,...change})}}
       }}
       onEdgeClick={(_event,edge)=>{
+        ref.current?.focus({preventScroll:true})
         if(tool==='eraser'){if(!locked)requestCanvasDeletion(editor,[edge.id]);return}
         const arrow=edge.data?.shape;if(!arrow)return
         const info=getArrowInfo(editor,arrow),from=info.bindings.start?.toId,to=info.bindings.end?.toId
         if(from&&to&&from!==to&&editor.getShape(from)?.type==='agent-box'&&editor.getShape(to)?.type==='agent-box'&&(arrow.props.arrowheadStart!=='none'||arrow.props.arrowheadEnd!=='none'))openAgentConversationAtom.set({boxId:from,peerBoxId:to})
       }}
       onNodeDragStart={()=>{editor.beginHistoryGroup('move canvas items');editor.setInputState({isDragging:true})}}
-      onNodeDragStop={(_event,node,dragged)=>{editor.run(()=>{for(const item of dragged.length?dragged:[node])dropIntoPane(item.id)});editor.setInputState({isDragging:false});editor.endHistoryGroup()}}
-      onMoveStart={()=>editor.setInputState({isPanning:true})} onMoveEnd={()=>editor.setInputState({isPanning:false})}
+      onNodeDragStop={(_event,node,dragged)=>{setGuides([]);editor.run(()=>{for(const item of dragged.length?dragged:[node])dropIntoPane(item.id)});editor.setInputState({isDragging:false});editor.endHistoryGroup()}}
+      onMoveStart={()=>editor.setInputState({isPanning:true})} onMoveEnd={()=>{if(pan.pointerId===undefined)editor.setInputState({isPanning:false})}}
     />
-    {arrowStart&&pointer&&<svg className="pointer-events-none absolute inset-0 z-[200] h-full w-full"><line x1={arrowStart.point.x*viewport.zoom+viewport.x} y1={arrowStart.point.y*viewport.zoom+viewport.y} x2={pointer.x*viewport.zoom+viewport.x} y2={pointer.y*viewport.zoom+viewport.y} stroke="#7c3aed" strokeWidth={2} strokeDasharray="6 4" /></svg>}
-    {tool==='arrow'&&<div role="status" className="pointer-events-none absolute top-3 left-1/2 z-[310] -translate-x-1/2 rounded-lg bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">{arrowStart?'Choose the destination · Esc to cancel':'Choose the source, then the destination'}</div>}
+    {arrowStart&&pointer&&<svg className="pointer-events-none absolute inset-0 z-[200] h-full w-full"><line x1={arrowStart.point.x*viewport.zoom+viewport.x} y1={arrowStart.point.y*viewport.zoom+viewport.y} x2={pointer.x*viewport.zoom+viewport.x} y2={pointer.y*viewport.zoom+viewport.y} stroke={canvasInk(nextStyle.color)} strokeWidth={canvasStrokeWidth(nextStyle.size)*viewport.zoom} opacity={nextStyle.opacity} strokeDasharray="6 4" /></svg>}
+    {tool==='arrow'&&<div role="status" className="pointer-events-none absolute top-3 left-1/2 z-[310] -translate-x-1/2 rounded-lg bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">{arrowStart?'Choose the destination · Esc to cancel':'Drag an arrow between items or anywhere on the canvas'}</div>}
+    {(stroke.length>0||guides.length>0)&&<svg className="pointer-events-none absolute inset-0 z-[200] h-full w-full overflow-visible" aria-label="Canvas guides and drawing preview">
+      {stroke.length>0&&<polyline points={stroke.map(point=>`${point.x*viewport.zoom+viewport.x},${point.y*viewport.zoom+viewport.y}`).join(' ')} fill="none" stroke={canvasInk(nextStyle.color)} strokeWidth={canvasStrokeWidth(nextStyle.size,tool==='highlight')*viewport.zoom} opacity={nextStyle.opacity*(tool==='highlight'?.4:1)} strokeLinecap="round" strokeLinejoin="round" />}
+      {guides.map(guide=><line key={guide.axis} data-testid="alignment-guide" x1={(guide.axis==='x'?guide.value:guide.from)*viewport.zoom+viewport.x} y1={(guide.axis==='y'?guide.value:guide.from)*viewport.zoom+viewport.y} x2={(guide.axis==='x'?guide.value:guide.to)*viewport.zoom+viewport.x} y2={(guide.axis==='y'?guide.value:guide.to)*viewport.zoom+viewport.y} stroke="#f43f5e" strokeWidth={1} strokeDasharray="4 3" />)}
+    </svg>}
+    {contextMenu&&<CanvasContextMenu x={contextMenu.x} y={contextMenu.y} onClose={closeContextMenu} actions={[
+      ...(!locked?[{label:'Add text',run:()=>placeShape('text',contextMenu.point)},{label:'Add sticky note',run:()=>placeShape('note',contextMenu.point)},{label:'Add agent card',run:()=>placeShape('agent-box',contextMenu.point)},{label:'Draw',run:()=>editor.setCurrentTool('draw')},{label:'Arrow',run:()=>editor.setCurrentTool('arrow')}]:[]),
+      ...(selected.length?[{label:'Copy',run:()=>{void handleNativeOrMenuCopy(editor)}},...(!locked?[{label:'Duplicate',run:()=>{editor.duplicateShapes(selected)}},{label:'Delete…',run:()=>requestCanvasDeletion(editor,selected)}]:[])]:[]),
+      {label:'Select all',run:()=>{editor.select(...shapes.map(shape=>shape.id))}},{label:'Fit canvas',run:()=>{editor.zoomToFit()}}
+    ]} />}
     <CanvasToolbar /><SelectionOnlyStylePanel /><CanvasNavigationPanel /><CanvasDeletionDialog />
   </div>
 }

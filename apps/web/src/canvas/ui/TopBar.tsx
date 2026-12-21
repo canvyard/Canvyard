@@ -9,6 +9,7 @@ import {
   MessagesSquare,
   FileText,
   FolderOpen,
+  Settings,
   Grid3X3,
   Grip,
   Square,
@@ -50,6 +51,7 @@ export interface TopBarProps {
   onChangeBackground: (bg: BackgroundStyle) => Promise<void>
   onOpenContextEditor: () => void
   onOpenProjectSettings: () => void
+  onOpenProjectFiles: () => void
   onOpenEnvEditor: () => void
   onOpenRoles: () => void
   onOpenTasks: () => void
@@ -67,6 +69,7 @@ export function TopBar({
   onChangeBackground,
   onOpenContextEditor,
   onOpenProjectSettings,
+  onOpenProjectFiles,
   onOpenEnvEditor,
   onOpenRoles,
   onOpenTasks,
@@ -108,10 +111,12 @@ export function TopBar({
       </div>
       <div id={controlsId} className={`${controlsOpen ? 'grid' : 'hidden'} min-w-0 grid-cols-2 gap-2 border-t border-slate-200 pt-2 md:contents [&>button]:min-h-11 [&>button]:min-w-0 md:[&>button]:min-h-0`}>
         <button type="button" data-testid="project-folder-btn" onClick={onOpenProjectSettings}
-          title={activeWorkspace.projectDir ?? 'Choose a local project folder'}
+          title="Project settings"
+          aria-label="Project settings"
           className="flex max-w-[calc(100vw-1rem)] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50">
-          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-600" /><span className="max-w-36 truncate">{activeWorkspace.projectDir ? activeWorkspace.projectDir.split(/[\\/]/).filter(Boolean).at(-1) || activeWorkspace.projectDir : 'Project folder'}</span>
+          <Settings className="h-3.5 w-3.5 shrink-0 text-indigo-600" /><span>Project settings</span>
         </button>
+        <button type="button" data-testid="project-files-btn" onClick={onOpenProjectFiles} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"><FolderOpen className="h-3.5 w-3.5 text-indigo-600" />Files</button>
 
         {/* Workspace / project context editor button */}
         <button

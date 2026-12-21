@@ -195,6 +195,13 @@
 }
 
 /* React Flow renders our existing cards; canvas chrome belongs to Canvyard. */
+@font-face {
+  font-family: 'Shantell Sans';
+  src: url('/fonts/ShantellSans.ttf') format('truetype');
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
 .canvas-background, .canvas-grid { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .canvas-background { z-index:0; }
 .canvas-grid { z-index:1; }
@@ -213,6 +220,8 @@
 .canvas-tool-arrow .react-flow__pane, .canvas-tool-arrow .react-flow__node { cursor:crosshair; }
 .canvas-tool-eraser .react-flow__pane, .canvas-tool-eraser .react-flow__node { cursor:crosshair; }
 .canvas-tool-hand .react-flow__pane { cursor:grab; }
+.canvas-tool-draw .react-flow__pane, .canvas-tool-line .react-flow__pane, .canvas-tool-highlight .react-flow__pane { cursor:crosshair; }
+.canvas-tools { max-width:calc(100% - 24px); overflow-x:auto; }
 .canvas-pane-drag-handle { cursor:grab; }
 .canvyard-drawer-open .canvas-style-panel { right:24.5rem; }
 @media (max-width:767px) {
@@ -229,3 +238,19 @@
 [data-testid='flow-canvas'] > .react-flow { z-index:2 !important; }
 
 :is(.canvas-tool-agent-box, .canvas-tool-note, .canvas-tool-text, .canvas-tool-frame) .canvas-item * { pointer-events:none !important; }
+:is(.canvas-tool-draw, .canvas-tool-line, .canvas-tool-highlight) .canvas-item * { pointer-events:none !important; }
+[data-shape-type='text'] textarea { font:inherit; color:inherit; }
+
+.canvas-text { padding:0; display:block; }
+.canvas-text-editor { display:block; width:100%; height:100%; margin:0; padding:0; border:0; outline:0; border-radius:0; resize:none; overflow:hidden; background:transparent; color:inherit; font:inherit; line-height:inherit; letter-spacing:inherit; text-align:inherit; box-sizing:border-box; }
+.canvas-item .canvas-text-editor { pointer-events:auto !important; cursor:text; }
+[data-shape-type='text'].canvas-item-selected { outline-offset:3px; border-radius:0; }
+.canvas-text-width-handle { width:7px; height:18px; border:1px solid #6366f1; border-radius:3px; background:white; cursor:ew-resize; }
+.canvas-line-item .canvas-line-handle { pointer-events:auto !important; border-style:solid; border-color:#6366f1; background:white; cursor:move; }
+.canvas-line-item .canvas-line-midpoint { background:#c4b5fd; border-color:transparent; }
+.canvas-line-connection-handle { opacity:0 !important; pointer-events:none !important; }
+.canvas-line-svg { display:block; pointer-events:none; }
+.react-flow__node-item.canvas-line-node:focus-visible { outline:none; }
+.canvas-line-node:focus-visible .canvas-line-ink { stroke:#6366f1; }
+.canvas-arrow-endpoint, .canvas-arrow-midpoint { z-index:1001; }
+.canvas-arrow-midpoint { border:0; background:#c4b5fd; cursor:move; }

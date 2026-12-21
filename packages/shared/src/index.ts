@@ -16,3 +16,4 @@ export const DAEMON_PORT = 4317
 export * from './projectChat.ts'
 export * from './chatCommands.ts'
 export * from './collaboration.ts'
+export * from './projectFiles.ts'

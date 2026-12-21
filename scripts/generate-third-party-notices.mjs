@@ -227,6 +227,9 @@ const vendored = [
   '## Tailwind CSS 4.3.5 theme colors',
   'Canvyard adapts the Tailwind CSS 4.3.5 default color palette in `apps/web/tailwind-colors.cjs`. [Upstream Tailwind CSS license](https://github.com/tailwindlabs/tailwindcss/blob/v4.3.5/LICENSE)',
   block(mitNotice('Tailwind Labs, Inc.')),
+  '## Shantell Sans',
+  'The locally hosted canvas font in `apps/web/public/fonts/ShantellSans.ttf` comes from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/shantellsans). It is licensed under the SIL Open Font License 1.1. The accompanying license is also shipped at `/fonts/OFL.txt`.',
+  block(read(join(root, 'apps/web/public/fonts/OFL.txt'))),
 ].join('\n\n');
 const output = [introduction, vendored, ...sections].join('\n\n') + '\n';
 

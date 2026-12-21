@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { FolderOpen, X } from 'lucide-react'
+import { Settings, X } from 'lucide-react'
 import { useValue } from '../../canvas/engine'
 import { localAgentsAtom } from '../../state/appState'
 import { api } from '../../api/rest'
@@ -40,7 +40,7 @@ export function WorkspaceProjectDialog({ workspace, open, onOpenChange, onSave }
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[500] bg-slate-900/35 backdrop-blur-xs" />
       <Dialog.Content className="fixed top-1/2 left-1/2 z-[510] max-h-[90vh] w-[calc(100vw-1rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl outline-none">
-        <div className="flex items-center justify-between gap-2"><Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FolderOpen className="h-4 w-4 text-indigo-600" />Project settings</Dialog.Title><Dialog.Close disabled={saving} aria-label="Close project settings" className="cursor-pointer rounded p-1 text-slate-500"><X className="h-4 w-4" /></Dialog.Close></div>
+        <div className="flex items-center justify-between gap-2"><Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Settings className="h-4 w-4 text-indigo-600" />Project settings</Dialog.Title><Dialog.Close disabled={saving} aria-label="Close project settings" className="cursor-pointer rounded p-1 text-slate-500"><X className="h-4 w-4" /></Dialog.Close></div>
         <Dialog.Description className="mt-2 text-xs leading-relaxed text-slate-500">Choose the local code folder for {workspace.name}. Attaching it leaves existing files untouched. Pane rules stay with this canvas.</Dialog.Description>
         <form onSubmit={event => void submit(event)} className="mt-4 space-y-4">
           <ProjectFolderField value={directory} onChange={setDirectory} disabled={saving} />

@@ -71,6 +71,14 @@ To run agent tasks, install and authenticate a supported CLI yourself and make i
 
 The SQLite dependency uses a prebuilt native module when available. Python and your platform's C/C++ build tools may be needed if it must compile locally.
 
+## Canvas and project files
+
+Choose Text (**T**) and click, or double-click empty space with Select, to start typing. Click selected text or double-click it to edit in place. New text grows to fit its content; drag its right handle to wrap at a fixed width, or restore Auto width in the style panel. Canvas annotations use the locally bundled Shantell Sans font; the panel also offers Sans, Serif and Mono. Enter adds a line; Escape, Ctrl/⌘ Enter or a click outside finishes editing. While typing, only the text and caret are shown, without selection borders or handles. Finishing leaves the text unselected; select it afterwards to show its outline and width handle. Changes save while typing, and empty text drafts disappear when finished. Select an item and press Delete or Backspace to review and confirm its removal. Undo restores removed items.
+
+Scroll the mouse wheel or use two-finger scrolling to pan; Shift + scroll pans horizontally. Hold Ctrl while scrolling to zoom, or pinch on a trackpad. Hold Ctrl and drag to pan, or use the Hand tool or hold Space temporarily. Releasing Space restores your previous tool. Draw freehand with **D**, straight lines with **L**, highlights with **P**, and arrows with **A**. Drag arrows from an item or empty space to their destination; clicking the two endpoints also works. The style panel stays available while drawing: choose a color, opacity and stroke width before the next stroke. The toolbar lock keeps drawing tools active for repeated arrows and strokes; switch it off for a return to Select after each item, or press Escape / V. Hold Shift while drawing a line to keep it horizontal or vertical. Selected lines show endpoint handles and a midpoint instead of a bounding rectangle: move an endpoint, drag the midpoint to bend the line, or drag the stroke to move the whole line. Selected arrows also have a draggable midpoint to bend their curve while preserving endpoint connections. Right-click for canvas actions. Moving items snap to nearby edges and centers with guide lines; hold Alt to move freely.
+
+The gear opens **Project settings**; the folder opens **Files** for the selected project, including managed project folders. Browse subfolders, upload new files up to 25 MB each, download files, and preview text/code, images or PDF. Existing files are never overwritten. Hidden files and symbolic links are excluded. Text previews are limited to 1 MB; larger or unsupported files can be downloaded.
+
 ## Local data and security
 
 The development app runs on `127.0.0.1:5173`; its daemon runs on `127.0.0.1:4317`. The web server proxies API and WebSocket traffic to the daemon. Agent sessions can keep running after you close the browser tab.

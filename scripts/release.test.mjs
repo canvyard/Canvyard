@@ -28,6 +28,8 @@ test('source inventory includes documentation images and brand assets and exclud
     'docs/brand/canvyard-logo.png',
     'docs/images/agentboxes.jpg',
     'docs/images/dashboard.jpg',
+    'apps/web/public/fonts/ShantellSans.ttf',
+    'apps/web/public/fonts/OFL.txt',
   ]
   for (const relative of brandAssets) writeFixture(root, relative)
   writeFixture(root, 'apps/web/src/app.ts')

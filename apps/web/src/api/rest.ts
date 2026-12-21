@@ -16,6 +16,7 @@ import type {
   CliProvider,
   CliQuotaSnapshot,
   LocalFolderResponse,
+  ProjectFilesResponse,
   ListSessionsResponse,
   ListWorkspacesResponse,
   PutContextBody,
@@ -85,6 +86,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  listProjectFiles: (id: string, directory: string) => request<ProjectFilesResponse>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(directory)}`),
+  projectFileUrl: (id: string, path: string, preview = false) => `/api/workspaces/${encodeURIComponent(id)}/files/content?path=${encodeURIComponent(path)}${preview ? '&preview=1' : ''}`,
+  uploadProjectFile: (id: string, path: string, file: File) => request<{ path: string }>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }),
   collaboration: (workspaceId: string) => request<CollaborationState>(`/api/workspaces/${encodeURIComponent(workspaceId)}/collaboration`, { cache: 'no-store' }),
   createRole: (input: RolePresetInput) => request<{role: RolePreset}>('/api/roles', { method: 'POST', body: JSON.stringify(input) }),
   updateRole: (id: string, input: RolePresetInput, expectedRevision: number) => request<{role: RolePreset}>(`/api/roles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({...input,expectedRevision}) }),

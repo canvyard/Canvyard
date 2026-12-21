@@ -23,6 +23,7 @@ const roots = [
   'docs/images/agentboxes.jpg', 'docs/images/dashboard.jpg',
   'apps/web/public/brand/canvyard-logo-96.png', 'apps/web/public/brand/apple-touch-icon.png',
   'apps/web/public/brand/favicon-32.png',
+  'apps/web/public/fonts/ShantellSans.ttf', 'apps/web/public/fonts/OFL.txt',
 ]
 
 const sourceExtension = /\.(?:[cm]?js|tsx?|css|html|json|md|ya?ml|py)$/

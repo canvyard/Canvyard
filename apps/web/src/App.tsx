@@ -10,6 +10,7 @@ import { NewWorkspaceDialog } from './features/workspace/NewWorkspaceDialog'
 import { DeleteWorkspaceDialog } from './features/workspace/DeleteWorkspaceDialog'
 import { WorkspaceProjectDialog } from './features/workspace/WorkspaceProjectDialog'
 import { ProjectEnvEditorModal } from './features/workspace/ProjectEnvEditorModal'
+import { ProjectFilesDialog } from './features/workspace/ProjectFilesDialog'
 import { RoleLibraryDialog } from './features/collaboration/RoleLibraryDialog'
 import { TaskBoardDialog } from './features/collaboration/TaskBoardDialog'
 import { Dashboard } from './features/dashboard/Dashboard'
@@ -27,6 +28,7 @@ export function App() {
   const [deletingWorkspace, setDeletingWorkspace] = useState<Workspace | null>(null)
   const [contextOpen, setContextOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
   const [rolesOpen, setRolesOpen] = useState(false)
   const [tasksOpen, setTasksOpen] = useState(false)
   const [envOpen, setEnvOpen] = useState(false)
@@ -102,7 +104,7 @@ export function App() {
     return workspaces[0] ?? null
   }, [workspaces, slug])
 
-  useEffect(() => { setRolesOpen(false); setTasksOpen(false) }, [activeWorkspace?.id, isDashboard])
+  useEffect(() => { setRolesOpen(false); setTasksOpen(false); setFilesOpen(false) }, [activeWorkspace?.id, isDashboard])
 
   // Canonicalize URL to `/w/:slug` and record `lastOpenedAt`
   useEffect(() => {
@@ -209,6 +211,7 @@ export function App() {
         onChangeBackground={handleChangeBackground}
         onOpenContextEditor={() => setContextOpen(true)}
         onOpenProjectSettings={() => setProjectOpen(true)}
+        onOpenProjectFiles={() => setFilesOpen(true)}
         onOpenEnvEditor={() => setEnvOpen(true)}
         onOpenRoles={() => setRolesOpen(true)}
         onOpenTasks={() => setTasksOpen(true)}
@@ -237,6 +240,7 @@ export function App() {
       }} />}
 
       {activeWorkspace && <>
+      {!isDashboard && filesOpen && <ProjectFilesDialog key={`${activeWorkspace.id}:${activeWorkspace.projectDir ?? ''}`} workspace={activeWorkspace} onClose={() => setFilesOpen(false)} />}
       {!isDashboard && rolesOpen && <RoleLibraryDialog key={activeWorkspace.id} workspaceId={activeWorkspace.id} onClose={() => setRolesOpen(false)} />}
       {!isDashboard && tasksOpen && <TaskBoardDialog key={activeWorkspace.id} workspaceId={activeWorkspace.id} onClose={() => setTasksOpen(false)} />}
       <ContextEditorModal

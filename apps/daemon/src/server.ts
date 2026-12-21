@@ -18,6 +18,7 @@ import { EventBus } from './events/bus'
 import { WorkspaceFs } from './fs/workspaceFs'
 import { registerSessionRoutes } from './routes/sessions'
 import { registerWorkspaceRoutes } from './routes/workspaces'
+import { registerProjectFileRoutes } from './routes/projectFiles'
 import type { AgentRuntimeFactory } from './runtime/AgentRuntime'
 import { LocalCliRuntimeFactory } from './runtime/LocalCliRuntime'
 import { listLocalAgents } from './runtime/localAgents'
@@ -143,6 +144,7 @@ export async function createApp(
   app.get('/api/health', (): HealthResponse => ({ ok: true, version: DAEMON_VERSION, dataDir: config.dataDir }))
   app.get('/api/agents', () => ({ agents: listLocalAgents() }))
   registerWorkspaceRoutes(app, ctx)
+  registerProjectFileRoutes(app, ctx)
   registerSessionRoutes(app, ctx)
   registerGateway(app, ctx)
   registerCommunicationRoutes(app, ctx)

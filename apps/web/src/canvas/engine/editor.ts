@@ -1,6 +1,8 @@
 import { paneContextSlug, placePane } from '@canvyard/shared'
 import { atom } from '../../state/reactive.ts'
 import type { TLContent } from './model.ts'
+import { defaultCanvasStyle, type CanvasToolStyle } from '../canvasStyles.ts'
+import { lineGeometry } from '../lineGeometry.ts'
 import {
   asObject, Box, createBindingId, createShapeId, readShape, Transform,
   type Point, type TLArrowBinding, type TLBinding, type TLRecord, type TLShape, type TLShapeId, type TLShapePartial,
@@ -185,6 +187,8 @@ export class Editor {
   private selected: TLShapeId[] = []
   private editing: TLShapeId | null = null
   private tool = 'select'
+  private toolLocked = true
+  private nextStyles = new Map<string,CanvasToolStyle>()
   private instance: InstanceState = { isReadonly: false, isFocused: false, isGridMode: true }
   private inputState: InputState = { isDragging: false, isPanning: false, point: { x: 0, y: 0 } }
   private historyMode = false
@@ -368,6 +372,7 @@ export class Editor {
     const record = typeof shape === 'string' ? this.getShape(shape) : shape
     if (!record) return { bounds: new Box(0, 0, 0, 0) }
     const { props } = record
+    if(record.type==='line')return {bounds:lineGeometry(record).bounds}
     if (record.type === 'arrow') {
       const arrow = record as TLShape<'arrow'>
       return { bounds: Box.fromPoints([arrow.props.start, arrow.props.end]) }
@@ -677,6 +682,16 @@ export class Editor {
   }
 
   getCurrentToolId() { this.sessionRevision.get(); return this.tool }
+  getIsToolLocked() { this.sessionRevision.get(); return this.toolLocked }
+  setToolLocked(locked: boolean) { if(this.toolLocked!==locked){this.toolLocked=locked;this.refresh()} return this }
+  getStyleForNextShape(tool = this.tool) {
+    this.sessionRevision.get()
+    return this.nextStyles.get(tool)??defaultCanvasStyle(tool)
+  }
+  setStyleForNextShape(style: Partial<CanvasToolStyle>, tool = this.tool) {
+    if(!this.getIsReadonly()){this.nextStyles.set(tool,{...this.getStyleForNextShape(tool),...style});this.refresh()}
+    return this
+  }
   isIn(tool: string) { return this.getCurrentToolId() === tool || this.getCurrentToolId().startsWith(tool + '.') }
   setCurrentTool(tool: string) {
     if (this.tool !== tool) { this.tool = tool; this.refresh() }
@@ -763,6 +778,11 @@ export class Editor {
   private requestViewport(viewport: Viewport, duration?: number) {
     this.setViewport(viewport)
     void this.viewportHandler?.(viewport, duration)
+  }
+
+  panTo(point: Point) {
+    this.requestViewport({ ...this.getViewport(), x: point.x, y: point.y })
+    return this
   }
 
   getViewportScreenBounds() {

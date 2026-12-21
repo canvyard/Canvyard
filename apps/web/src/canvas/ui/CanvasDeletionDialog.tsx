@@ -17,7 +17,20 @@ export function CanvasDeletionDialog() {
   return <Dialog.Root open={plan !== null} onOpenChange={open => { if (!open && !busy) controller.current?.cancel() }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[520] bg-slate-900/35 backdrop-blur-xs" />
-      <Dialog.Content data-testid="canvas-delete-dialog" onKeyDown={event => event.stopPropagation()}
+      <Dialog.Content data-testid="canvas-delete-dialog" onKeyDown={event => {
+        event.stopPropagation()
+        if (event.altKey || event.ctrlKey || event.metaKey) return
+        const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+        if (!direction) return
+        event.preventDefault()
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        if (!buttons.length) return
+        const index = buttons.findIndex(button => button === event.currentTarget.ownerDocument.activeElement)
+        const nextIndex = index < 0 ? (direction > 0 ? 0 : buttons.length - 1)
+          : (index + direction + buttons.length) % buttons.length
+        buttons[nextIndex]?.focus()
+      }}
         className="fixed top-1/2 left-1/2 z-[530] w-[calc(100vw-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl outline-none">
         <Dialog.Title className="text-sm font-semibold text-slate-900">{plan?.cut ? 'Cut' : 'Delete'} {plan?.items.length} canvas {plan?.items.length === 1 ? 'item' : 'items'}?</Dialog.Title>
         <Dialog.Description className="mt-2 text-xs leading-relaxed text-slate-600">

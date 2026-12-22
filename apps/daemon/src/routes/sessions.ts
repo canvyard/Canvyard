@@ -18,6 +18,11 @@ const SettleBoxBodySchema = z.object({
 })
 
 export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.patch<{ Params: { id: string } }>('/api/sessions/:id', req => {
+    const body = parseWith(z.object({ conversationTitle: z.string().trim().min(1).max(80).transform(title => title.replace(/\s+/g, ' ')) }).strict(), req.body)
+    return ctx.sessions.renameConversation(req.params.id, body.conversationTitle)
+  })
+
   app.get<{ Params: { id: string } }>('/api/sessions/:id/commands', (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     return ctx.sessions.listCommands(req.params.id)

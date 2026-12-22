@@ -1,6 +1,6 @@
 import { it } from 'node:test'
 import assert from 'node:assert/strict'
-import type { DashboardLayout, DashboardWidget } from '@canvyard/shared'
+import { toggleDashboardWidget, type DashboardLayout, type DashboardWidget } from '@canvyard/shared'
 import { DashboardLayoutRegistry } from '../../web/src/features/dashboard/DashboardLayoutRegistry'
 
 it('separates pending saves, cached layouts and remote events for one widget on multiple dashboards', async () => {
@@ -42,6 +42,21 @@ it('separates pending saves, cached layouts and remote events for one widget on 
   const upgraded = new DashboardLayoutRegistry(options)
   assert.equal(upgraded.get({ ...financeWidget, dashboardId: 'default' }).getSnapshot().layout.y, 1200)
   assert.equal(upgraded.get({ ...financeWidget, dashboardId: 'new-board' }).getSnapshot().layout.y, 0)
+})
+
+it('keeps collapsed state and remembered size scoped to one dashboard across caches and remote updates', async () => {
+  const cache = new Map<string, { layout: DashboardLayout; pending: boolean }>()
+  const registry = new DashboardLayoutRegistry({ save: async (_widget, layout) => ({ layout, revision: 1 }), readCache: key => cache.get(key) ?? null, writeCache: (key, value) => { cache.set(key, structuredClone(value)) }, removeCache: key => { cache.delete(key) } })
+  const base = { workspaceId: 'project', id: 'widget', layout: { x: 0, y: 0, w: 760, h: 560 }, layoutRevision: 0 }
+  const first = registry.get({ ...base, dashboardId: 'first' } as DashboardWidget)
+  const second = registry.get({ ...base, dashboardId: 'second' } as DashboardWidget)
+  first.set(toggleDashboardWidget(base.layout))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(first.getSnapshot().layout.collapsed, true)
+  assert.deepEqual(second.getSnapshot().layout, base.layout)
+  registry.receive({ dashboardId: 'first', workspaceId: 'project', widgetId: 'widget', layout: { ...base.layout, collapsed: true, x: 160 }, revision: 2 })
+  assert.deepEqual(toggleDashboardWidget(first.getSnapshot().layout), { ...base.layout, x: 160 })
+  assert.deepEqual(second.getSnapshot().layout, base.layout)
 })
 
 it('discards queued layout saves and cache entries for a deleted dashboard without affecting other boards', async () => {

@@ -60,6 +60,7 @@ function AgentCard({ shape }: { shape: AgentCardShape }) {
 
   const palette = getBoxPalette(shape.props.color)
   const previewText = replyPreview(livePreview ?? shape.props.lastPreview)
+  const compact = shape.props.h < 300
   const workingOn = shape.props.status === 'working' ? liveActivity?.phase === 'finalizing' ? liveActivity.detail : liveActivity?.steps?.findLast(step => step.state === 'running')?.summary : undefined
 
   const configure = (props: Partial<AgentCardShape['props']>) => {
@@ -85,7 +86,7 @@ function AgentCard({ shape }: { shape: AgentCardShape }) {
       {/* Header */}
       <div
         style={{ backgroundColor: palette.headerBg, color: palette.headerText, borderColor: palette.border }}
-        className="flex items-center justify-between gap-2 border-b px-3 py-2"
+        className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
@@ -124,43 +125,45 @@ function AgentCard({ shape }: { shape: AgentCardShape }) {
       </div>
 
       {/* Body */}
-      <div className={`flex min-h-0 flex-1 flex-col justify-between ${shape.props.h < 230 ? 'gap-0.5 p-2' : 'gap-2 p-3'}`}>
-        {widgetPreview && <button type="button" data-testid="agent-widget-preview" onPointerDown={stopEventPropagation} onClick={event => { stopEventPropagation(event); openWidgetIdAtom.set(widgetPreview.id) }} className="shrink-0 cursor-pointer truncate rounded-md bg-indigo-50 px-2 py-1 text-left text-[11px] font-medium text-indigo-700 hover:bg-indigo-100">{widgetPreview.icon} Review {widgetPreview.title}</button>}
-        <button
-          type="button"
-          data-testid="agent-box-requirements"
-          aria-label="Edit agent SOUL.md"
-          aria-haspopup="dialog"
-          disabled={readonly || shape.isLocked}
-          onPointerDown={stopEventPropagation}
-          onKeyDownCapture={e => { editor.markEventAsHandled(e); stopEventPropagation(e) }}
-          onDoubleClick={stopEventPropagation}
-          onClick={e => {
-            stopEventPropagation(e)
-            openAgentEditorAtom.set({ boxId: shape.id, field: 'requirements' })
-          }}
-          className="group flex min-h-0 flex-1 cursor-pointer flex-col gap-1 text-left outline-none disabled:cursor-default"
-        >
-          <span className="flex shrink-0 items-center justify-between gap-2 text-[10px] font-medium text-slate-500">
-            SOUL.md
-            <Pencil className="h-3 w-3 shrink-0 text-slate-400 group-hover:text-indigo-600" />
-          </span>
-          <span className="min-h-8 w-full flex-1 overflow-hidden rounded-md border border-slate-200 bg-slate-50/60 px-2 py-1.5 text-xs leading-relaxed text-slate-700 group-hover:border-indigo-300 group-focus-visible:ring-2 group-focus-visible:ring-indigo-500">
-            <span className={`line-clamp-3 whitespace-pre-wrap break-words ${shape.props.requirements ? '' : 'text-slate-400'}`}>
-              {shape.props.requirements || 'Define this agent’s identity, behavior, and principles…'}
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${compact ? 'gap-1 p-2' : 'gap-2 p-3'}`}>
+        <div data-testid="agent-card-content" className={`nowheel flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain ${compact ? 'gap-1' : 'gap-2'}`}>
+          {widgetPreview && <button type="button" data-testid="agent-widget-preview" onPointerDown={stopEventPropagation} onClick={event => { stopEventPropagation(event); openWidgetIdAtom.set(widgetPreview.id) }} className="shrink-0 cursor-pointer truncate rounded-md bg-indigo-50 px-2 py-1 text-left text-[11px] font-medium text-indigo-700 hover:bg-indigo-100">{widgetPreview.icon} Review {widgetPreview.title}</button>}
+          <button
+            type="button"
+            data-testid="agent-box-requirements"
+            aria-label="Edit agent SOUL.md"
+            aria-haspopup="dialog"
+            disabled={readonly || shape.isLocked}
+            onPointerDown={stopEventPropagation}
+            onKeyDownCapture={e => { editor.markEventAsHandled(e); stopEventPropagation(e) }}
+            onDoubleClick={stopEventPropagation}
+            onClick={e => {
+              stopEventPropagation(e)
+              openAgentEditorAtom.set({ boxId: shape.id, field: 'requirements' })
+            }}
+            className="group flex min-h-14 min-w-0 flex-1 shrink-0 cursor-pointer flex-col gap-1 text-left outline-none disabled:cursor-default"
+          >
+            <span className="flex shrink-0 items-center justify-between gap-2 text-[10px] font-medium text-slate-500">
+              SOUL.md
+              <Pencil className="h-3 w-3 shrink-0 text-slate-400 group-hover:text-indigo-600" />
             </span>
-          </span>
-        </button>
-        {workingOn && <p data-testid="agent-working-on" title={workingOn} className="line-clamp-2 shrink-0 text-[10px] text-indigo-700">{workingOn}</p>}
-        {previewText && shape.props.h >= 250 && (
-          <p data-testid="agent-latest-reply" title={previewText} className="line-clamp-1 shrink-0 text-[10px] text-slate-500">Latest reply: {previewText}</p>
-        )}
+            <span className="min-h-8 w-full flex-1 overflow-hidden rounded-md border border-slate-200 bg-slate-50/60 px-2 py-1.5 text-xs leading-relaxed text-slate-700 group-hover:border-indigo-300 group-focus-visible:ring-2 group-focus-visible:ring-indigo-500">
+              <span className={`line-clamp-3 whitespace-pre-wrap break-words ${shape.props.requirements ? '' : 'text-slate-400'}`}>
+                {shape.props.requirements || 'Define this agent’s identity, behavior, and principles…'}
+              </span>
+            </span>
+          </button>
+          {workingOn && <p data-testid="agent-working-on" title={workingOn} className="line-clamp-2 max-h-8 min-w-0 shrink-0 break-words text-[10px] leading-4 text-indigo-700 [overflow-wrap:anywhere]">{workingOn}</p>}
+          {previewText && shape.props.h >= 250 && (
+            <p data-testid="agent-latest-reply" title={previewText} className="min-w-0 shrink-0 truncate text-[10px] leading-4 text-slate-500">Latest reply: {previewText}</p>
+          )}
+        </div>
 
         <AgentCardContextIndicator usage={contextUsage} />
 
         {/* Footer */}
         <div className="flex shrink-0 items-center gap-1"><button type="button" data-testid="agent-context-button" title="Inspect the context supplied to this agent" onPointerDown={stopEventPropagation} onClick={e => { stopEventPropagation(e); inspectContextBoxIdAtom.set(shape.id) }} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 truncate rounded-md bg-indigo-50/70 px-2 py-1 text-left text-[10px] text-indigo-700 hover:bg-indigo-100"><FileText className="h-3 w-3 shrink-0" /><span className="truncate">{projectLinked ? 'Project Markdown' : 'CONTEXT.md'}{paneName ? ` + ${paneName}` : ' · Project only'}</span></button><button type="button" data-testid="agent-inbox-button" aria-label={`Connections and inbox for ${shape.props.title}${inboxCount ? `, ${inboxCount} pending` : ''}`} title="Connections and inbox" onPointerDown={stopEventPropagation} onKeyDownCapture={e=>{editor.markEventAsHandled(e);stopEventPropagation(e)}} onClick={e=>{stopEventPropagation(e);openCommunicationBoxIdAtom.set(shape.id)}} className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-indigo-50 px-1.5 py-1 text-[10px] text-indigo-700 hover:bg-indigo-100"><MessagesSquare className="h-3.5 w-3.5"/>{inboxCount>0&&<span>{inboxCount}</span>}</button></div>
-        <div className={`flex shrink-0 items-center justify-between gap-2 border-t border-slate-100 ${shape.props.h < 230 ? 'pt-1' : 'pt-2'}`}>
+        <div className={`flex shrink-0 items-center justify-between gap-2 border-t border-slate-100 ${compact ? 'pt-1' : 'pt-2'}`}>
           <div className="min-w-0 flex-1"><AgentExecutionPicker value={{ provider: shape.props.provider, model: shape.props.model, reasoningEffort: shape.props.reasoningEffort, hermesProfile: shape.props.hermesProfile ?? '' }} disabled={readonly || shape.isLocked || shape.props.status === 'working' || isSettling}
             fallback={{ provider: shape.props.fallbackProvider, model: shape.props.fallbackModel, reasoningEffort: shape.props.fallbackReasoningEffort, hermesProfile: shape.props.fallbackHermesProfile ?? '' }} active={execution}
             onChangeFallback={settings => configure({ fallbackProvider: settings.provider, fallbackModel: settings.model, fallbackReasoningEffort: settings.reasoningEffort, fallbackHermesProfile: settings.hermesProfile ?? '' })}

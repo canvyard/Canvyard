@@ -446,7 +446,8 @@ export class Editor {
     if (Object.entries(change).every(([key, value]) => key === 'props'
       ? Object.entries(asObject(value) ?? {}).every(([prop, next]) => Object.is(shape.props[prop], next))
       : Object.is(shape[key], value))) return this
-    this.store.put([{ ...record, ...change, ...(change.props ? { props: { ...shape.props, ...change.props } } : {}) }])
+    const next = { ...record, ...change, ...(change.props ? { props: { ...shape.props, ...change.props } } : {}) }
+    this.store.put([shape.type === 'widget-box' ? readShape(next, this.defaultPage)! : next])
     return this
   }
 

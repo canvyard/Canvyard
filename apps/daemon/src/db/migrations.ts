@@ -326,6 +326,15 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE agent_sessions ADD COLUMN hermes_history_after TEXT;
   ALTER TABLE agent_context_captures ADD COLUMN hermes_profile TEXT NOT NULL DEFAULT '';
   `,
+  /* 028 — Multiple conversations, with one durable selection per AgentBox. */ `
+  DROP INDEX one_active_session_per_box;
+  ALTER TABLE agent_sessions ADD COLUMN selected INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE agent_sessions ADD COLUMN conversation_title TEXT NOT NULL DEFAULT '';
+  UPDATE agent_sessions SET selected=0 WHERE status='settled';
+  CREATE UNIQUE INDEX one_selected_session_per_box
+    ON agent_sessions(workspace_id,box_id) WHERE status='active' AND selected=1;
+  CREATE INDEX sessions_box ON agent_sessions(workspace_id,box_id,status);
+  `,
 ]
 
 export function runMigrations(db: Database.Database): number {

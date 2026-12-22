@@ -1,4 +1,4 @@
-import type { AgentStatus, CliProvider } from '@canvyard/shared'
+import { widgetCardSize, type AgentStatus, type CliProvider } from '@canvyard/shared'
 
 export type JsonValue = null | boolean | number | string | JsonObject | JsonValue[]
 export interface JsonObject { [key: string]: JsonValue | undefined }
@@ -128,11 +128,13 @@ export const createBindingId = (id: string = crypto.randomUUID()): string => `bi
 
 export function readShape(record: TLRecord | undefined, defaultPage: string): TLShape | undefined {
   if (record?.typeName !== 'shape' || typeof record['type'] !== 'string') return undefined
+  const props: Record<string, unknown> = { ...DEFAULT_PROPS[record['type'] as keyof ShapeProps], ...asObject(record['props']) }
+  if (record['type'] === 'widget-box') Object.assign(props, widgetCardSize(props, asObject(record['meta'])?.['widgetBoxCollapsed'] === true))
   return {
     x: 0, y: 0, rotation: 0, index: 'a1', isLocked: false, opacity: 1, meta: {}, parentId: defaultPage,
     ...record,
     typeName: 'shape', type: record['type'],
-    props: { ...DEFAULT_PROPS[record['type'] as keyof ShapeProps], ...asObject(record['props']) },
+    props,
   } as TLShape
 }
 

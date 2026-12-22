@@ -253,18 +253,21 @@ export function CanvasView({ workspace, notificationChat, onNotificationChat }: 
 
         case 'session.activity': {
           if (msg.workspaceId !== workspace.id) return
+          if (boxExecutionAtom.get()[msg.boxId]?.id && boxExecutionAtom.get()[msg.boxId]?.id !== msg.sessionId) return
           boxActivityAtom.update(previous => ({ ...previous, [msg.boxId]: msg.activity }))
           return
         }
 
         case 'session.execution': {
-          if (msg.session.workspaceId !== workspace.id) return
+          if (msg.session.workspaceId !== workspace.id || msg.session.selected === false) return
+          if (boxExecutionAtom.get()[msg.session.boxId]?.id && boxExecutionAtom.get()[msg.session.boxId]?.id !== msg.session.id) return
           boxExecutionAtom.update(previous => ({ ...previous, [msg.session.boxId]: msg.session }))
           return
         }
 
         case 'chat.delta': {
           if (msg.workspaceId !== workspace.id) return
+          if (boxExecutionAtom.get()[msg.boxId]?.id && boxExecutionAtom.get()[msg.boxId]?.id !== msg.sessionId) return
           const text = (streamingByBox.current.get(msg.boxId) ?? '') + msg.text
           streamingByBox.current.set(msg.boxId, text)
           boxPreviewAtom.update(previous => ({ ...previous, [msg.boxId]: text }))
@@ -273,6 +276,7 @@ export function CanvasView({ workspace, notificationChat, onNotificationChat }: 
 
         case 'chat.stream': {
           if (msg.workspaceId !== workspace.id) return
+          if (boxExecutionAtom.get()[msg.boxId]?.id && boxExecutionAtom.get()[msg.boxId]?.id !== msg.sessionId) return
           streamingByBox.current.set(msg.boxId, msg.text)
           boxPreviewAtom.update(previous => {
             if (msg.text) return { ...previous, [msg.boxId]: msg.text }
@@ -283,6 +287,7 @@ export function CanvasView({ workspace, notificationChat, onNotificationChat }: 
 
         case 'chat.message': {
           if (msg.workspaceId !== workspace.id || msg.message.role !== 'agent' || !replyDisplayText(msg.message.content)) return
+          if (boxExecutionAtom.get()[msg.boxId]?.id && boxExecutionAtom.get()[msg.boxId]?.id !== msg.message.sessionId) return
           streamingByBox.current.delete(msg.boxId)
           boxPreviewAtom.update((prev) => ({ ...prev, [msg.boxId]: chatMessageText(msg.message) }))
           if (ed) {
@@ -296,11 +301,19 @@ export function CanvasView({ workspace, notificationChat, onNotificationChat }: 
 
         case 'session.status': {
           if (msg.workspaceId !== workspace.id || !ed) return
+          if (boxExecutionAtom.get()[msg.boxId]?.id && boxExecutionAtom.get()[msg.boxId]?.id !== msg.sessionId) return
           if (msg.status !== 'working') boxActivityAtom.update(previous => ({ ...previous, [msg.boxId]: { ...activityForStatus(msg.status, Date.now()), ...(previous[msg.boxId]?.steps ? { steps: previous[msg.boxId]!.steps } : {}) } }))
           const shape = ed.getShape(msg.boxId as TLShapeId)
           if (shape && shape.type === AGENT_CARD_TYPE) {
             updateLiveAgent(ed, shape.id, { status: msg.status })
           }
+          return
+        }
+
+        case 'session.renamed': {
+          if (msg.session.workspaceId !== workspace.id) return
+          setSettledSessions(previous => previous.map(session => session.id === msg.session.id ? msg.session : session))
+          setInspectingSession(current => current?.id === msg.session.id ? msg.session : current)
           return
         }
 

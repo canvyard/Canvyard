@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
-import { ArrowDownRight, ArrowUpRight, Check, Expand, FolderOpen, GripHorizontal, LayoutGrid, Loader2 } from 'lucide-react'
-import { arrangeDashboardLayouts, changeDashboardLayout, type DashboardLayout, type DashboardWidget, type WidgetSummary } from '@canvyard/shared'
+import { ArrowDownRight, ArrowUpRight, Check, Expand, FolderOpen, GripHorizontal, LayoutGrid, Loader2, Minimize2 } from 'lucide-react'
+import { arrangeDashboardLayouts, changeDashboardLayout, dashboardWidgetBounds, toggleDashboardWidget, type DashboardLayout, type DashboardWidget, type WidgetSummary } from '@canvyard/shared'
 import { InlineWidget } from '../widgets/InlineWidget'
 import { WidgetPinButton } from '../widgets/WidgetPinButton'
 import { WidgetCoverImage } from '../widgets/WidgetCoverImage'
@@ -45,7 +45,7 @@ export function DashboardCanvas({ widgets, filter, locked, controlsContainer, ..
     const second = bounds[b.id] ?? dashboardLayoutStore(b).getSnapshot().layout
     return first.y - second.y || first.x - second.x
   }) : filtered
-  const layouts = visible.map(widget => bounds[widget.id] ?? dashboardLayoutStore(widget).getSnapshot().layout)
+  const layouts = visible.map(widget => dashboardWidgetBounds(bounds[widget.id] ?? dashboardLayoutStore(widget).getSnapshot().layout))
   const canvasWidth = Math.max(width, ...layouts.map(layout => layout.x + layout.w))
   const canvasHeight = Math.max(480, ...layouts.map(layout => layout.y + layout.h + 80))
   const arrange = () => {
@@ -125,10 +125,36 @@ function DashboardTile({ widget, locked, mobile, viewport, reportBounds, onActiv
     store.set(changeDashboardLayout(saved.layout, mode, direction[0]! * step, direction[1]! * step))
   }
   const pointerHandlers = { onPointerMove: move, onPointerUp: () => finish(true), onPointerCancel: () => finish(false), onLostPointerCapture: () => finish(false) }
+  const toggle = () => {
+    if (locked || gesture.current) return
+    store.set(toggleDashboardWidget(store.getSnapshot().layout))
+  }
+  if (layout.collapsed) {
+    const bounds = dashboardWidgetBounds(layout)
+    return <article data-testid="dashboard-widget" data-widget-id={widget.id} data-collapsed="true"
+      style={{ width: bounds.w, height: bounds.h, ...(mobile ? { alignSelf: 'flex-start' } : { left: layout.x, top: layout.y, zIndex: active ? 20 : 1 }) }}
+      className={`relative shrink-0 overflow-hidden rounded-xl border-2 bg-indigo-50 shadow-sm md:absolute ${active ? 'border-indigo-400 shadow-xl ring-2 ring-indigo-200' : 'border-indigo-300'}`}>
+      <button type="button" data-testid="dashboard-widget-icon"
+        aria-label={`${widget.title} from ${widget.workspace.name}. ${locked ? 'Double-click or press Enter to open widget.' : 'Double-click or press Enter to restore size. Drag to move.'}`}
+        title={`${widget.title} · ${locked ? 'Editing locked · Double-click to open' : 'Double-click to restore size · Drag to move'}`}
+        onPointerDown={event => start(event, 'move')} {...pointerHandlers}
+        onDoubleClick={() => { if (locked) onExpand(widget); else toggle() }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (locked) onExpand(widget); else toggle() }
+          else key(event, 'move')
+        }}
+        onClick={event => { if (event.detail === 0) { if (locked) onExpand(widget); else toggle() } }}
+        className="flex h-full w-full cursor-grab touch-pan-y select-none items-center justify-center text-2xl outline-none hover:bg-indigo-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 active:cursor-grabbing md:touch-none"
+      ><span aria-hidden="true" className="pointer-events-none">{widget.icon || '✨'}</span></button>
+      {saved.error ? <button type="button" aria-label={`Retry saving layout for ${widget.title}`} title={saved.error} onClick={() => void store.flush()} className="absolute right-0 bottom-0 rounded bg-amber-100 px-1 text-xs text-amber-800">!</button>
+        : saved.saving && <span role="status" aria-label="Saving layout" className="pointer-events-none absolute right-0 bottom-0 text-indigo-600"><Loader2 className="h-3 w-3 animate-spin" /></span>}
+    </article>
+  }
   return <article data-testid="dashboard-widget" data-widget-id={widget.id} style={mobile ? { height: Math.min(layout.h, 720) } : { left: layout.x, top: layout.y, width: layout.w, height: layout.h, zIndex: active ? 20 : 1 }} className={`relative flex min-w-0 shrink-0 flex-col md:absolute overflow-hidden rounded-2xl border bg-white shadow-sm ${active ? 'border-indigo-400 shadow-xl ring-2 ring-indigo-200' : 'border-slate-200'}`}>
     <header className="flex shrink-0 items-center gap-1 border-b border-indigo-100 bg-indigo-50/60 pr-2">
       <button type="button" disabled={locked || mobile} aria-label={`Move ${widget.title} from ${widget.workspace.name}`} aria-describedby="dashboard-layout-help" title={`Position ${layout.x}, ${layout.y}${locked ? ' · Editing locked' : ' · Drag or use arrow keys to move'}`} onPointerDown={event => start(event, 'move')} onKeyDown={event => key(event, 'move')} {...pointerHandlers} className="flex min-w-0 flex-1 touch-pan-y md:touch-none cursor-grab select-none items-center gap-2 px-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 active:cursor-grabbing disabled:cursor-default"><GripHorizontal className="hidden h-4 w-4 shrink-0 text-indigo-300 md:block" /><span aria-hidden="true">{widget.icon}</span><span className="truncate text-sm font-semibold text-slate-900">{widget.title}</span></button>
       <button type="button" aria-label={`Expand ${widget.title} from ${widget.workspace.name}`} onClick={() => onExpand(widget)} className="cursor-pointer rounded-lg p-2 text-indigo-600 hover:bg-indigo-100"><Expand className="h-4 w-4" /></button>
+      <button type="button" data-testid="collapse-dashboard-widget-button" disabled={locked} aria-label={`Collapse ${widget.title} to icon`} title="Collapse to icon · double-click the icon to restore size" onClick={toggle} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:bg-indigo-100 hover:text-indigo-600 disabled:cursor-default disabled:opacity-40"><Minimize2 className="h-4 w-4" /></button>
     </header>
     {widget.cover && <WidgetCoverImage widget={widget} className="pointer-events-none h-20 w-full shrink-0 border-b border-slate-100 bg-slate-50 object-cover" />}
     <div className="flex min-h-0 flex-1 flex-col"><InlineWidget workspaceId={widget.workspaceId} id={widget.id} fillWidth /></div>

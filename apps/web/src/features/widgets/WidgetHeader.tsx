@@ -5,11 +5,12 @@ import { WidgetCoverEditor } from './WidgetCoverEditor'
 import { WidgetActionControls } from './WidgetActionControls'
 import { WidgetRefreshControls, refreshIntervalLabel } from './WidgetRefreshControls'
 
-export function WidgetHeader({ widget, onUpdate, title, actions }: {
+export function WidgetHeader({ widget, onUpdate, title, actions, windowControls }: {
   widget: Widget | null
   onUpdate: (widget: WidgetSummary) => void
   title: ReactNode
   actions: ReactNode
+  windowControls: ReactNode
 }) {
   const [coverOpen, setCoverOpen] = useState(false)
   const [scriptsOpen, setScriptsOpen] = useState(false)
@@ -27,14 +28,16 @@ export function WidgetHeader({ widget, onUpdate, title, actions }: {
   </div>
 
   return <>
-    <div className="@container shrink-0 border-b border-slate-200 bg-white px-4 py-2 text-xs text-slate-600">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 basis-full @3xl:flex-1 @3xl:basis-48">{title}</div>
-        {widget?.status === 'published' && widget.refresh
-          ? <WidgetRefreshControls workspaceId={widget.workspaceId} id={widget.id} refresh={widget.refresh} onUpdate={onUpdate} leadingControls={settingsToggles} />
-          : settingsToggles}
-        {actions}
+    <div data-testid="widget-header" className="relative shrink-0 border-b border-slate-200 bg-white py-1.5 pr-14 pl-3 text-xs text-slate-600">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1 basis-40">{title}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {widget?.status === 'published' && widget.refresh
+            ? <WidgetRefreshControls workspaceId={widget.workspaceId} id={widget.id} refresh={widget.refresh} onUpdate={onUpdate} leadingControls={settingsToggles} trailingControls={actions} compact />
+            : <>{settingsToggles}{actions}</>}
+        </div>
       </div>
+      <div className="absolute top-1.5 right-3 flex items-center gap-1">{windowControls}</div>
     </div>
     <div className={`max-h-60 shrink-0 overflow-y-auto text-xs text-slate-600 ${(hasCover && coverOpen) || (hasScripts && scriptsOpen) ? 'border-b border-slate-200' : ''}`}>
       {hasCover && widget && <div id={`${controlsId}-cover`} hidden={!coverOpen}>

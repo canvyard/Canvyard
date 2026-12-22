@@ -82,6 +82,8 @@ export interface OpenSessionInput {
   title: string
   color: string
   provider?: CliProvider | undefined
+  sessionId?: string | undefined
+  newConversation?: boolean | undefined
 }
 
 function readShapeProp(record: unknown, key: string): string | undefined {
@@ -93,7 +95,7 @@ function readShapeProp(record: unknown, key: string): string | undefined {
 }
 
 /**
- * Owns the lifecycle of agent sessions: one active session per Agent card,
+ * Owns the lifecycle of conversations: one selected conversation per Agent card,
  * a lazily created runtime per session, message persistence, and settling.
  */
 export class SessionManager {
@@ -112,7 +114,7 @@ export class SessionManager {
 
   constructor(private readonly deps: SessionManagerDeps) {
     this.now = deps.now ?? Date.now
-    this.prompts = new AgentPromptRegistry(deps.sessions, deps.canvas, deps.bus, (id, runtime) => this.runtimes.get(id) === runtime && !this.closed, (session, content, receipt) => { this.record(session, 'system', content, undefined, undefined, receipt) }, this.now)
+    this.prompts = new AgentPromptRegistry(deps.sessions, deps.canvas, deps.bus, (id, runtime) => this.ownsRuntime(id, runtime) && !this.closed, (session, content, receipt) => { this.record(session, 'system', content, undefined, undefined, receipt) }, this.now)
     for (const session of deps.sessions.listUsingFallback()) this.watchPrimary(session.id)
   }
 
@@ -152,6 +154,7 @@ export class SessionManager {
       if (!valid()) return false
       const session = this.deps.sessions.get(sessionId)
       if (!session?.usingFallback || session.lifecycle !== 'active') { this.forgetPrimary(sessionId); return false }
+      if (!session.selected) { this.forgetPrimary(sessionId); return false }
       const record = this.deps.canvas.getRecord(session.workspaceId, session.boxId)
       const config = this.executionConfig(session.workspaceId, record)
       if (!record || !config.primary.provider || !config.fallback || this.deps.sessions.getFallbackKey(sessionId) !== config.key) {
@@ -210,7 +213,7 @@ export class SessionManager {
 
   states(workspaceId: string): { boxId: string; status: AgentStatus; activity: AgentActivity; lastReply: string; execution?: AgentSession }[] {
     this.deps.workspaces.require(workspaceId)
-    return this.deps.sessions.listByWorkspace(workspaceId, 'active').map(session => ({
+    return this.deps.sessions.listByWorkspace(workspaceId, 'active').filter(session => session.selected).map(session => ({
       boxId: session.boxId, status: this.observedStatus(session) ?? this.statuses.get(session.id) ?? 'idle', activity: this.activityFor(session),
       lastReply: this.streams.get(session.id) || this.deps.sessions.listMessages(session.id).findLast(message => message.role === 'agent')?.content || '',
       ...(session.contextUsage || (session.usingFallback && this.deps.sessions.getFallbackKey(session.id) === this.executionConfig(workspaceId, this.deps.canvas.getRecord(workspaceId, session.boxId)).key) ? { execution: session } : {}),
@@ -267,6 +270,7 @@ export class SessionManager {
   }
   async listCommands(sessionId: string): Promise<ChatCommandCatalog> {
     const session = this.requireActive(sessionId)
+    if (!session.selected) throw conflict('Select this conversation before opening its commands.')
     this.guardObserved(session)
     const runtime = this.runtimeFor(session)
     const catalog = await runtime.listCommands?.() ?? { commands: [], warning: 'This runtime does not expose native commands.' }
@@ -343,16 +347,61 @@ export class SessionManager {
     if (this.deps.subagents.forChild(session.workspaceId, session.boxId)?.nativeProvider) throw conflict('This native sub-agent is managed by its parent CLI. Send instructions or stop work from the parent chat.')
   }
 
-  open(input: OpenSessionInput): { session: AgentSession; messages: ChatMessage[]; status: AgentStatus; activity: AgentActivity; streamingText: string } {
+  private conversationSnapshot(session: AgentSession) {
+    const observed = this.deps.subagents.forChild(session.workspaceId, session.boxId)
+    return {
+      session: this.deps.sessions.get(session.id)!,
+      conversations: this.deps.sessions.listByBox(session.workspaceId, session.boxId),
+      messages: this.deps.sessions.listMessages(session.id),
+      status: this.observedStatus(session) ?? this.statuses.get(session.id) ?? 'idle',
+      activity: this.activityFor(session),
+      streamingText: observed?.nativeProvider ? observed.streamingText ?? '' : this.streams.get(session.id) ?? '',
+    }
+  }
+
+  /** Switch only after the previous run and its CLI teardown have finished. */
+  async openConversation(input: OpenSessionInput) {
+    const previous = this.deps.sessions.findActiveByBox(input.workspaceId, input.boxId)
+    const changing = input.newConversation || (input.sessionId && input.sessionId !== previous?.id)
+    if (!changing) return this.open(input)
+    if (input.newConversation && input.sessionId) throw conflict('Choose an existing conversation or create a new one.')
+    if (this.deps.canvas.getRecord(input.workspaceId, input.boxId)?.['type'] !== 'agent-box') throw notFound('Agent box')
+    if (this.deps.subagents.forChild(input.workspaceId, input.boxId)) throw conflict('Delegated agent boxes use their assigned conversation.')
+    if (this.boxBusy(input.workspaceId, input.boxId)) throw conflict('Wait for this agent to finish or stop it before changing conversations.')
+    this.assertConversationChildrenFinished(input.workspaceId, input.boxId)
+    if (input.sessionId) {
+      const target = this.requireActive(input.sessionId)
+      if (target.workspaceId !== input.workspaceId || target.boxId !== input.boxId) throw notFound('Conversation')
+    }
+    if (previous) {
+      this.stopping.add(previous.id)
+      const runtime = this.runtimes.get(previous.id)
+      this.prompts.expireOwner(previous.id, 'The conversation changed.'); this.runtimes.delete(previous.id)
+      try {
+        if (runtime) {
+          try { this.deps.sessions.setResumeId(previous.id, (await runtime.stop()).resumeId) }
+          catch (error) { this.failedStops.set(previous.id, runtime); this.publishStatus(previous, 'needs_attention'); throw error }
+        }
+        this.forgetPrimary(previous.id)
+        const opened = this.open(input)
+        this.deps.sessions.select(opened.session.id)
+        return { ...opened, session: this.deps.sessions.get(opened.session.id)!, conversations: this.deps.sessions.listByBox(input.workspaceId, input.boxId) }
+      } finally { this.stopping.delete(previous.id) }
+    }
+    return this.open(input)
+  }
+
+  open(input: OpenSessionInput): { session: AgentSession; conversations: AgentSession[]; messages: ChatMessage[]; status: AgentStatus; activity: AgentActivity; streamingText: string } {
     const { sessions } = this.deps
     this.deps.workspaces.require(input.workspaceId)
     const record = this.deps.canvas.getRecord(input.workspaceId, input.boxId)
     const config = this.executionConfig(input.workspaceId, record, input.provider)
-    let session = sessions.findActiveByBox(input.workspaceId, input.boxId)
+    let session = input.newConversation ? null : input.sessionId ? this.requireActive(input.sessionId) : sessions.findActiveByBox(input.workspaceId, input.boxId)
+    if (session && (session.workspaceId !== input.workspaceId || session.boxId !== input.boxId)) throw notFound('Conversation')
     const observed = this.deps.subagents.forChild(input.workspaceId, input.boxId)
     if (observed?.nativeProvider) {
       if (!session || record?.['type'] !== 'agent-box') throw notFound('Native sub-agent')
-      return { session, messages: sessions.listMessages(session.id), status: this.deps.subagents.nativeStatus(observed.status), activity: this.activityFor(session), streamingText: observed.streamingText ?? '' }
+      return this.conversationSnapshot(session)
     }
     const usingFallback = Boolean(session?.usingFallback && config.fallback && sessions.getFallbackKey(session.id) === config.key)
     const settings = usingFallback ? config.fallback! : config.primary
@@ -421,14 +470,19 @@ export class SessionManager {
         hermesProfileKey: profileScope?.key ?? '',
       })
     }
-    return { session: sessions.get(session.id)!, messages: sessions.listMessages(session.id), status: this.statuses.get(session.id) ?? 'idle', activity: this.activityFor(session), streamingText: this.streams.get(session.id) ?? '' }
+    if (session.usingFallback) this.watchPrimary(session.id, 60_000)
+    return this.conversationSnapshot(session)
   }
 
   send(sessionId: string, text: string, delivery?: AgentDelivery): ChatMessage {
     let session = this.requireActive(sessionId)
     this.guardObserved(session)
-    if (this.statuses.get(sessionId) === 'working' || this.stopping.has(sessionId) || this.failedStops.has(sessionId)) throw conflict('This agent is already working. Stop it or wait for its reply.')
-    session = this.open({ workspaceId: session.workspaceId, boxId: session.boxId, title: session.title, color: session.color }).session
+    if (!session.selected) throw conflict('Select this conversation before sending a message.')
+    if (this.statuses.get(sessionId) === 'working' || this.turns.has(sessionId) || this.stopping.has(sessionId) || this.failedStops.has(sessionId) ||
+      this.deps.sessions.listByBox(session.workspaceId, session.boxId).some(other => other.id !== sessionId && this.sessionBusy(other))) throw conflict('This agent is already working. Stop it or wait for its reply.')
+    session = this.open({ workspaceId: session.workspaceId, boxId: session.boxId, title: session.title, color: session.color, sessionId }).session
+    this.deps.sessions.nameConversation(sessionId, text)
+    this.deps.bus.publish({ type: 'session.execution', session: this.deps.sessions.get(sessionId)! })
     this.rawStreams.delete(sessionId)
     this.streams.delete(sessionId)
     const context = this.deps.workspaces.resolveBoxEffectiveContext(session.workspaceId, session.boxId, this.deps.canvas)
@@ -448,13 +502,22 @@ export class SessionManager {
   }
 
   boxBusy(workspaceId: string, boxId: string): boolean {
-    const session = this.deps.sessions.findActiveByBox(workspaceId, boxId)
-    return Boolean(session && (this.statuses.get(session.id) === 'working' || this.stopping.has(session.id) || this.failedStops.has(session.id) || this.deps.subagents.hasLiveNative(session)))
+    return this.deps.sessions.listByBox(workspaceId, boxId).some(session => this.sessionBusy(session))
+  }
+
+  private sessionBusy(session: AgentSession): boolean {
+    return this.statuses.get(session.id) === 'working' || this.turns.has(session.id) || this.stopping.has(session.id) || this.failedStops.has(session.id) || this.deps.subagents.hasLiveNative(session)
+  }
+
+  private assertConversationChildrenFinished(workspaceId: string, boxId: string): void {
+    const pending = this.deps.db.prepare(`SELECT 1 FROM subagent_tasks t LEFT JOIN agent_deliveries d ON d.id=t.result_delivery_id
+      WHERE t.workspace_id=? AND t.parent_box_id=? AND t.native_provider IS NULL
+      AND (t.status IN ('queued','running') OR d.status IN ('queued','running')) LIMIT 1`).get(workspaceId, boxId)
+    if (pending) throw conflict('Wait for delegated tasks and their replies, or stop this agent, before changing conversations.')
   }
 
   boxStopFailed(workspaceId: string, boxId: string): boolean {
-    const session = this.deps.sessions.findActiveByBox(workspaceId, boxId)
-    return Boolean(session && this.failedStops.has(session.id))
+    return this.deps.sessions.listByBox(workspaceId, boxId).some(session => this.failedStops.has(session.id))
   }
 
   projectDeliveryStream(deliveryId: string): { streamingText: string; sessionId: string | null } {
@@ -544,6 +607,7 @@ export class SessionManager {
 
   usePrimary(sessionId: string): void {
     const session = this.requireActive(sessionId)
+    if (!session.selected) throw conflict('Select this conversation before changing its agent.')
     this.guardObserved(session)
     if (this.deps.subagents.hasLiveNative(session)) throw conflict('Stop the native child tasks or their parent before returning to the primary agent.')
     if (this.statuses.get(sessionId) === 'working' || this.stopping.has(sessionId)) throw conflict('Stop the current run before returning to the primary agent.')
@@ -553,7 +617,7 @@ export class SessionManager {
     if (runtime) void runtime.stop().catch(() => {})
     this.deps.sessions.setFallbackKey(sessionId, null)
     this.deps.sessions.setResumeId(sessionId, null)
-    const primary = this.open({ workspaceId: session.workspaceId, boxId: session.boxId, title: session.title, color: session.color }).session
+    const primary = this.open({ workspaceId: session.workspaceId, boxId: session.boxId, title: session.title, color: session.color, sessionId }).session
     this.deps.bus.publish({ type: 'session.execution', session: primary })
   }
 
@@ -688,6 +752,7 @@ export class SessionManager {
 
   async stop(sessionId: string): Promise<void> {
     const session = this.requireActive(sessionId)
+    if (!session.selected) throw conflict('Select this conversation before stopping it.')
     this.guardObserved(session)
     if (this.stopping.has(sessionId)) throw conflict('This agent is already stopping.')
     this.stopping.add(sessionId)
@@ -721,6 +786,7 @@ export class SessionManager {
 
   async settle(sessionId: string, automatic = false): Promise<{ session: AgentSession; removedRecordIds: string[] }> {
     const session = this.requireActive(sessionId)
+    if (!session.selected && this.boxBusy(session.workspaceId, session.boxId)) throw conflict('Wait for this agent to finish before archiving another conversation.')
     if (!automatic) this.deps.subagents.cancelArchive(session.workspaceId, session.boxId)
     if (this.observedStatus(session) === 'working') throw conflict('Wait for the native task to finish, or stop its parent first.')
     if (this.stopping.has(sessionId)) throw conflict('Wait for the agent to stop before settling it.')
@@ -743,14 +809,16 @@ export class SessionManager {
       const { db, canvas, sessions, bus } = this.deps
       const removedRecordIds = db.transaction(() => {
         const box = canvas.getRecord(session.workspaceId, session.boxId)
-        const removed = canvas.removeShapeWithBindings(session.workspaceId, session.boxId)
-        removed.push(...this.deps.subagents.removeOrphanLinks(session.workspaceId, false))
+        const remaining = sessions.listByBox(session.workspaceId, session.boxId).filter(item => item.id !== sessionId)
+        const removed = remaining.length ? [] : canvas.removeShapeWithBindings(session.workspaceId, session.boxId)
+        if (!remaining.length) removed.push(...this.deps.subagents.removeOrphanLinks(session.workspaceId, false))
         sessions.markSettled(session.id, {
           boxSnapshot: box,
           resumeId,
           title: readShapeProp(box, 'title'),
           color: readShapeProp(box, 'color'),
         })
+        if (remaining.length && session.selected) sessions.select(remaining.at(-1)!.id)
         return removed
       })()
 
@@ -760,6 +828,8 @@ export class SessionManager {
       bus.publish({ type: 'session.settled', session: settled, removedRecordIds })
       this.statuses.delete(sessionId)
       this.activities.delete(sessionId)
+      const selected = sessions.findActiveByBox(session.workspaceId, session.boxId)
+      if (selected) bus.publish({ type: 'session.opened', ...this.conversationSnapshot(selected) })
       return { session: settled, removedRecordIds }
     } finally { this.stopping.delete(sessionId) }
   }
@@ -777,19 +847,23 @@ export class SessionManager {
     if (!saved || saved.id !== session.boxId || saved.typeName !== 'shape' || saved['type'] !== 'agent-box') {
       throw conflict('This canvyard has no saved canvas shape to restore. Its transcript is still available.')
     }
-    if (canvas.getRecord(session.workspaceId, session.boxId) || sessions.findActiveByBox(session.workspaceId, session.boxId)) {
+    const existing = canvas.getRecord(session.workspaceId, session.boxId)
+    const selected = sessions.findActiveByBox(session.workspaceId, session.boxId)
+    if (existing && (!selected || existing['type'] !== 'agent-box')) {
       throw conflict('An active canvyard already uses this canvas ID.')
     }
+    if (this.boxBusy(session.workspaceId, session.boxId)) throw conflict('Wait for this agent to finish or stop it before restoring a conversation.')
+    this.assertConversationChildrenFinished(session.workspaceId, session.boxId)
     const snapshot = canvas.getSnapshot(session.workspaceId)
     const parent = typeof saved['parentId'] === 'string'
       ? canvas.getRecord(session.workspaceId, saved['parentId']) : null
     const page = snapshot.records.find(record => record.typeName === 'page')
     const parentId = parent?.id ?? page?.id
     if (!parentId) throw conflict('Open the canvas before restoring this canvyard.')
-    const props = saved['props'] as Record<string, unknown>
+    const props = (existing ?? saved)['props'] as Record<string, unknown>
     const record = {
-      ...saved,
-      parentId,
+      ...(existing ?? saved),
+      parentId: existing?.['parentId'] ?? parentId,
       props: { requirements: '', provider: '', model: '', reasoningEffort: '', fallbackProvider: '', fallbackModel: '', fallbackReasoningEffort: '', ...props, status: 'idle', sessionId: session.id },
     }
     db.transaction(() => {
@@ -800,6 +874,7 @@ export class SessionManager {
     this.statuses.set(session.id, 'idle')
     if (restored.usingFallback) this.watchPrimary(session.id)
     bus.publish({ type: 'session.restored', session: restored, record })
+    if (existing) bus.publish({ type: 'session.opened', ...this.conversationSnapshot(restored) })
     return { session: restored, record }
   }
 
@@ -811,6 +886,16 @@ export class SessionManager {
     this.activities.delete(sessionId)
     this.deps.sessions.delete(sessionId)
     this.deps.bus.publish({ type: 'session.deleted', sessionId, workspaceId: session.workspaceId })
+  }
+
+  renameConversation(sessionId: string, title: string): { session: AgentSession } {
+    const existing = this.deps.sessions.get(sessionId)
+    if (!existing) throw notFound('Session')
+    this.deps.workspaces.require(existing.workspaceId)
+    this.deps.sessions.renameConversation(sessionId, title)
+    const session = this.deps.sessions.get(sessionId)!
+    this.deps.bus.publish({ type: 'session.renamed', session })
+    return { session }
   }
 
   history(sessionId: string): { session: AgentSession; messages: ChatMessage[] } {
@@ -861,6 +946,10 @@ export class SessionManager {
     return message
   }
 
+  private ownsRuntime(sessionId: string, runtime: AgentRuntime): boolean {
+    return this.runtimes.get(sessionId) === runtime && this.deps.sessions.isSelected(sessionId)
+  }
+
   private runtimeFor(session: AgentSession, handoff = false): AgentRuntime {
     const existing = this.runtimes.get(session.id)
     if (existing) return existing
@@ -875,7 +964,7 @@ export class SessionManager {
         getWidgetRequestId: () => this.turns.get(session.id)?.requestId ?? '',
         capturePrompt: (prompt,resuming) => {
           const captureId=this.turns.get(session.id)?.captureId
-          if(captureId&&this.runtimes.get(session.id)===runtime)this.deps.contextInspection.prompt(session.workspaceId,session.boxId,captureId,prompt,resuming)
+          if(captureId&&this.ownsRuntime(session.id, runtime))this.deps.contextInspection.prompt(session.workspaceId,session.boxId,captureId,prompt,resuming)
         },
         getTaskInstructions: () => this.deps.tasks.instructions(session.workspaceId, session.boxId, this.turns.get(session.id)?.requestId ?? '', this.deps.widgetApiOrigin ?? 'http://127.0.0.1:4317'),
         getCommunicationInstructions: () => {
@@ -936,7 +1025,7 @@ export class SessionManager {
       },
       {
         prompt: request => {
-          if (this.runtimes.get(session.id) !== runtime) { rejectRuntimePrompt(request); return }
+          if (!this.ownsRuntime(session.id, runtime)) { rejectRuntimePrompt(request); return }
           try {
             const owner = this.deps.sessions.get(session.id)!
             const target = request.target ? this.deps.subagents.promptSession(owner, request.provider, request.target.scope, request.target.id) : owner
@@ -948,14 +1037,14 @@ export class SessionManager {
         },
         promptCancelled: (key, reason) => this.prompts.cancel(session.id, runtime, key, reason),
         activity: update => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           if (this.statuses.get(session.id) !== 'working' && !['idle', 'needs_attention'].includes(update.phase)) return
           const turn = this.turns.get(session.id)
           this.publishActivity(session, turn?.finalizing && !['running_tools', 'needs_attention'].includes(update.phase)
             ? { ...update, phase: 'finalizing', detail: turn.widgetProposal ? 'Preparing widget preview' : 'Finishing response' } : update)
         },
         message: (content, metadata) => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           this.streams.delete(session.id)
           this.rawStreams.delete(session.id)
           const turn = this.turns.get(session.id)
@@ -979,7 +1068,7 @@ export class SessionManager {
           } else this.record(session, 'agent', reply)
         },
         delta: (text, metadata) => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           const raw = (this.rawStreams.get(session.id) ?? '') + text
           this.rawStreams.set(session.id, raw)
           const turn = this.turns.get(session.id)
@@ -997,7 +1086,7 @@ export class SessionManager {
           this.deps.bus.publish({ type: 'chat.stream', ...(this.turns.get(session.id)?.delivery ? {deliveryId: this.turns.get(session.id)!.delivery!.id} : {}), sessionId: session.id, workspaceId: session.workspaceId, boxId: session.boxId, text: visible })
         },
         error: (message, kind) => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           this.streams.delete(session.id)
           this.rawStreams.delete(session.id)
           this.record(session, 'system', message)
@@ -1005,20 +1094,20 @@ export class SessionManager {
           if (turn) { turn.quotaFailure = kind === 'quota'; turn.runtimeError = diagnostic(message) }
         },
         nativeSubagent: event => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           try { this.deps.subagents.nativeEvent(session, event, event.controlId ?? this.turns.get(session.id)?.requestId ?? 'native-background') }
           catch (error) { this.record(session, 'system', `Native sub-agent visualization: ${error instanceof Error ? error.message : 'Unable to observe task.'}`) }
         },
         contextUsage: usage => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           this.deps.sessions.setContextUsage(session.id, usage)
           const current = this.deps.sessions.get(session.id)
           if (current) this.deps.bus.publish({ type: 'session.execution', session: current })
         },
-        nativeControlResult: (requestId, delivered, error) => { if (this.runtimes.get(session.id) === runtime) this.nativeControlResult(requestId, delivered, error) },
-        resumeId: id => { if (this.runtimes.get(session.id) === runtime) this.deps.sessions.setResumeId(session.id, id) },
+        nativeControlResult: (requestId, delivered, error) => { if (this.ownsRuntime(session.id, runtime)) this.nativeControlResult(requestId, delivered, error) },
+        resumeId: id => { if (this.ownsRuntime(session.id, runtime)) this.deps.sessions.setResumeId(session.id, id) },
         status: (status) => {
-          if (this.runtimes.get(session.id) !== runtime) return
+          if (!this.ownsRuntime(session.id, runtime)) return
           const turn = this.turns.get(session.id)
           if (status !== 'working' && (!runtime.nativePersistent || !runtime.nativeConnected)) this.deps.subagents.finishNative(session.workspaceId, session.boxId)
           if (status === 'needs_attention' && turn?.quotaFailure && turn.config.fallback && !turn.attemptedFallback) {

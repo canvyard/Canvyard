@@ -455,6 +455,7 @@ describe('durable connected-agent delivery',{timeout:10_000},()=>{
     app.ctx.sessionRepo.addMessage({id:'foreign-output',sessionId:foreign.id,role:'agent',content:'FOREIGN_RESULT',createdAt:now})
     // Recreate the actual v5 schema before exercising all later migrations.
     const latestVersion = runMigrations(app.ctx.db)
+    app.ctx.db.exec("DROP INDEX one_selected_session_per_box; DROP INDEX sessions_box; ALTER TABLE agent_sessions DROP COLUMN selected; ALTER TABLE agent_sessions DROP COLUMN conversation_title; CREATE UNIQUE INDEX one_active_session_per_box ON agent_sessions(workspace_id,box_id) WHERE status='active';")
     app.ctx.db.exec('DROP TABLE task_action_receipts; DROP TABLE project_tasks; DROP TABLE agent_roles; DROP TABLE role_presets;')
     app.ctx.db.exec('ALTER TABLE messages DROP COLUMN prompt_receipt_json;')
     app.ctx.db.exec('DROP TABLE project_chat_replies; DROP INDEX project_chat_deliveries; ALTER TABLE agent_deliveries DROP COLUMN project_chat_id; DROP TABLE project_chat_messages;')

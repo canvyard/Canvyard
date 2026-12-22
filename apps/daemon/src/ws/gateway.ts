@@ -34,7 +34,7 @@ export function registerGateway(app: FastifyInstance, ctx: AppContext): void {
         send(socket, { type: 'sessions.synced', workspaceId: msg.workspaceId, states: ctx.sessions.states(msg.workspaceId) })
         return
       case 'session.open': {
-        send(socket, { type: 'session.opened', ...ctx.sessions.open(msg) })
+        ctx.bus.publish({ type: 'session.opened', ...await ctx.sessions.openConversation(msg) })
         return
       }
       case 'chat.send':

@@ -57,6 +57,10 @@ Select a widget card and drag a resize handle. At **480 × 320 canvas units** or
 
 Use the header to select or drag a live widget, and its corners to resize it. Inputs, filters, links, and buttons work directly in the content area with the Select tool. Switch to another canvas tool to draw, erase, or pan over the box. **Expand** in the header still opens the 90% viewport/fullscreen view. Compact cards still open that view when clicked or activated with Enter/Space.
 
+Use **Collapse to icon** in either card header to hide the widget behind its emoji icon. Drag the icon to move it; double-click it or press Enter/Space to restore the previous card dimensions and live preview. The icon and remembered size persist across reloads and support undo/redo. Widget data, saved UI state, refresh schedules and dashboard pins stay attached to the same widget. While editing is locked, opening the icon shows the expanded viewer without changing canvas geometry.
+
+Expanded widget cards have a minimum size of 240 × 150 canvas units. Invalid dimensions from older records recover to a usable card, and new canvas writes enforce valid dimensions; only an explicitly collapsed card uses the 56 × 56 icon size.
+
 Inline previews use the same sandbox and original-project data as the expanded view. They include refresh and pause/resume controls and subscribe to the existing daemon job; resizing or opening another view does not start another fetch schedule. Resizing within live mode, moving the box, and incoming data preserve the mounted iframe. Saved dimensions restore live mode after reload, and persistent UI state is shared with the expanded and dashboard views.
 
 ### One shared refresh control
@@ -103,6 +107,8 @@ Choose **Widget gallery** to browse the current dashboard's widgets one at a tim
 Use the trash button beside the dashboard switcher to delete the selected dashboard, then confirm **Delete dashboard**. This removes its pins and saved layouts while keeping the widgets, their data and saved state, refresh jobs, project cards, and pins on other dashboards. The app returns to Default, including in other open windows viewing the deleted board. Default remains available as the home dashboard and cannot be deleted. Deletion is disabled while dashboard editing is locked.
 
 Open a published widget from its project canvas and choose **Pin to…** in the expanded view. Check one or more dashboards in the picker. Each selected dashboard shows a live box with its title, icon, interactive content, source project, and refresh controls. The same widget can appear on multiple dashboards with an independent position and size on each. New pins start at 480 × 420 in the first free slot on their selected board.
+
+Each dashboard tile also has **Collapse to icon** in its header. Double-click the icon or press Enter/Space to restore its previous dimensions. Icons can be moved with the pointer or arrow keys; arranging icons preserves the expanded size. The collapsed state is saved per dashboard and follows layout synchronization, reload recovery and save retries. Other dashboards and the source project card keep their own display state, and widget data, notes, pins and refresh schedules are preserved. Locked dashboards allow opening an icon in the viewer while keeping its placement unchanged. Mobile layouts retain the saved desktop size when restoring a widget.
 
 Drag a box's header to move it and its bottom-right corner to resize it. Movement and resizing snap to eight pixels. Focus either handle and use arrow keys for 24-pixel steps, or Shift+arrow for eight-pixel steps; Escape cancels an active drag. Widgets remain interactive inline at every dashboard size, and moving/resizing leaves their iframes mounted. The canvas scrolls in both directions and scrolls near its edges during dragging. Sizes range from 320 × 320 to 1920 × 1600; positions stay within 20,000 pixels of the top-left origin.
 

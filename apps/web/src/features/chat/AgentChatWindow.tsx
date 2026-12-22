@@ -26,6 +26,8 @@ export function AgentChatWindow({ workspace, editor, box, flush, zIndex, onSettl
       hermesProfile={box.props.hermesProfile ?? ''} provider={box.props.provider} model={box.props.model} reasoningEffort={box.props.reasoningEffort}
       observed={observed} observedStatus={observedTask?.status} observedError={observedTask?.error} nativeControls={nativeControl.controls}
       session={chat.session} messages={chat.messages} streamingText={chat.streamingText} loading={chat.loading} error={chat.error}
+      conversations={chat.conversations} onSelectConversation={chat.selectConversation} onNewConversation={chat.newConversation}
+      onRenameConversation={chat.renameConversation}
       settling={settling} editingLocked={editingLocked} workingDirectory={workspace.projectDir}
       fallback={{ provider: box.props.fallbackProvider, model: box.props.fallbackModel, reasoningEffort: box.props.fallbackReasoningEffort, hermesProfile: box.props.fallbackHermesProfile ?? '' }}
       onChangeSettings={settings => editor.updateShape<AgentCardShape>({ id: box.id, type: 'agent-box', props: settings })}

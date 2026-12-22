@@ -35,7 +35,7 @@ export function SettleConfirmDialog({
                 <CheckCircle2 className="h-4 w-4" />
               </span>
               <Dialog.Title className="text-sm font-semibold text-slate-900">
-                Settle agent?
+                Settle conversation?
               </Dialog.Title>
             </div>
             <Dialog.Close
@@ -48,9 +48,9 @@ export function SettleConfirmDialog({
 
           <Dialog.Description className="mt-2.5 text-xs leading-relaxed text-slate-600">
             Mark <strong className="font-semibold text-slate-900">{target?.title ?? 'this agent'}</strong> as
-            done? It will be removed from the active canvas and archived in{' '}
+            done? This conversation will be archived in{' '}
             <strong className="font-medium text-slate-800">Settled agents</strong>.
-            {' '}You can restore it later and continue the conversation.
+            {' '}The AgentBox stays on the canvas while it has other conversations. You can restore this conversation later.
           </Dialog.Description>
 
           <div className="mt-4 flex justify-end gap-2">
@@ -72,7 +72,7 @@ export function SettleConfirmDialog({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              {settling ? 'Settling…' : 'Settle agent'}
+              {settling ? 'Settling…' : 'Settle conversation'}
             </button>
           </div>
         </Dialog.Content>

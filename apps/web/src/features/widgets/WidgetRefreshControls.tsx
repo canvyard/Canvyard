@@ -7,9 +7,11 @@ export function refreshIntervalLabel(seconds: number): string {
   return seconds % 3600 === 0 ? `${seconds / 3600}h` : seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`
 }
 
-export function WidgetRefreshControls({ workspaceId, id, refresh, onUpdate, leadingControls }: {
+export function WidgetRefreshControls({ workspaceId, id, refresh, onUpdate, leadingControls, trailingControls, compact = false }: {
   workspaceId: string; id: string; refresh: WidgetRefreshInfo; onUpdate: (widget: WidgetSummary) => void
   leadingControls?: ReactNode
+  trailingControls?: ReactNode
+  compact?: boolean
 }) {
   const [refreshRequested, setRefreshRequested] = useState(false)
   const [toggleRequested, setToggleRequested] = useState(false)
@@ -30,17 +32,21 @@ export function WidgetRefreshControls({ workspaceId, id, refresh, onUpdate, lead
     catch (err) { if (alive.current) setError(err instanceof Error ? err.message : 'Unable to update refresh settings') }
     finally { if (alive.current) setToggleRequested(false) }
   }
-  return <div className={leadingControls ? 'min-w-0 w-full @3xl:w-auto' : '@container shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-2'}>
+  const toolbar = Boolean(leadingControls || trailingControls)
+  const updated = refresh.running ? 'Refreshing…' : refresh.lastSuccessAt ? `Updated ${new Date(refresh.lastSuccessAt).toLocaleTimeString()}` : 'No successful refresh yet'
+  const schedule = refresh.enabled ? `Every ${refreshIntervalLabel(refresh.intervalSeconds)}` : 'Auto refresh paused'
+  const detail = `${updated} · ${schedule}`
+  return <div className={toolbar ? 'min-w-0 flex-1' : '@container shrink-0 border-b border-slate-200 bg-slate-50 px-4 py-2'}>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {leadingControls}
-      <p role="status" className={leadingControls ? 'w-full text-slate-500 @3xl:ml-auto @3xl:w-auto' : 'min-w-0 flex-1 basis-full text-slate-500 @sm:basis-auto'}>
-        {refresh.running ? 'Refreshing…' : refresh.lastSuccessAt ? `Updated ${new Date(refresh.lastSuccessAt).toLocaleTimeString()}` : 'No successful refresh yet'}
-        <span className="mx-1.5">·</span>{refresh.enabled ? `Every ${refreshIntervalLabel(refresh.intervalSeconds)}` : 'Auto refresh paused'}
+      <p role="status" title={compact ? detail : undefined} aria-label={compact ? detail : undefined} className={toolbar ? 'min-w-0 text-slate-500' : 'min-w-0 flex-1 basis-full text-slate-500 @sm:basis-auto'}>
+        {compact ? refresh.running ? updated : schedule : <>{updated}<span className="mx-1.5">·</span>{schedule}</>}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="widget-refresh-now" disabled={refreshRequested || refresh.running} onClick={() => void refreshNow()} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50">{refresh.running || refreshRequested ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}Refresh now</button>
         <button type="button" data-testid="widget-refresh-toggle" disabled={toggleRequested} onClick={() => void toggle()} className="flex min-h-9 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50">{refresh.enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}{refresh.enabled ? 'Pause' : 'Resume'}</button>
       </div>
+      {trailingControls}
     </div>
     {(error || refresh.error) && <p role="alert" className="mt-2 text-xs text-amber-700">{error || refresh.error}{refresh.lastSuccessAt ? ' Showing the last successful data.' : ''}</p>}
   </div>

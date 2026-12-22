@@ -108,6 +108,7 @@ export function SettledStack({ sessions: allSessions, onInspect, onDelete, onRes
                         <div className="truncate text-xs font-semibold text-slate-800">
                           {s.title}
                         </div>
+                        {s.conversationTitle && <div className="truncate text-[11px] text-slate-600">{s.conversationTitle}</div>}
                         <div className="text-[11px] text-slate-400">
                           {s.messageCount} {s.messageCount === 1 ? 'msg' : 'msgs'}
                           {s.settledAt ? ` · ${formatTime(s.settledAt)}` : ''}

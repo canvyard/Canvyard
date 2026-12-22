@@ -60,4 +60,27 @@ describe('independent agent chat sessions', () => {
     const notice: ServerMsg = { type: 'chat.message', workspaceId: 'project', boxId: 'planner', message: { ...message(agent, 'approval', 'Approved this permission request.'), role: 'system' } }
     assert.equal(updateAgentChatSession(state, notice, 'project', 'planner').streamingText, state.streamingText)
   })
+
+  it('switches histories within a box and ignores delayed events from its previous conversation', () => {
+    const first = session('planner'), second = { ...first, id: 'second-conversation', conversationTitle: 'Review' }
+    let state = updateAgentChatSession(initialAgentChatSession(), { type: 'session.opened', session: first, conversations: [first, second], messages: [message(first, 'first-reply', 'First history')], streamingText: 'old stream' }, 'project', 'planner')
+    state = updateAgentChatSession(state, { type: 'session.opened', session: second, conversations: [first, second], messages: [message(second, 'second-reply', 'Second history')] }, 'project', 'planner')
+    assert.equal(state.session?.id, second.id)
+    assert.equal(state.conversations.length, 2)
+    assert.equal(state.streamingText, '')
+    for (const event of [
+      { type: 'chat.stream', workspaceId: 'project', boxId: 'planner', sessionId: first.id, text: 'Late stream' },
+      { type: 'chat.message', workspaceId: 'project', boxId: 'planner', message: message(first, 'late-reply', 'Late reply') },
+    ] satisfies ServerMsg[]) assert.equal(updateAgentChatSession(state, event, 'project', 'planner'), state)
+    state = updateAgentChatSession(state, { type: 'session.execution', session: { ...first, model: 'old-model' } }, 'project', 'planner')
+    assert.equal(state.session?.id, second.id)
+    assert.deepEqual(state.messages.map(item => item.content), ['Second history'])
+    state = updateAgentChatSession(state, { type: 'session.renamed', session: { ...first, conversationTitle: 'Renamed inactive conversation' } }, 'project', 'planner')
+    assert.equal(state.session?.id, second.id)
+    assert.equal(state.conversations[0]!.conversationTitle, 'Renamed inactive conversation')
+    state = updateAgentChatSession(state, { type: 'session.renamed', session: { ...second, conversationTitle: 'Updated title' } }, 'project', 'planner')
+    assert.equal(state.conversations[1]!.conversationTitle, 'Updated title')
+    assert.equal(state.session?.conversationTitle, 'Updated title')
+    assert.deepEqual(state.messages.map(item => item.content), ['Second history'])
+  })
 })

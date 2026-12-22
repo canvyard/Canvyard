@@ -3,6 +3,8 @@ import type { Db } from '../connection'
 
 interface SessionRow {
   id: string
+  selected: number
+  conversation_title: string
   workspace_id: string
   box_id: string
   title: string
@@ -45,6 +47,8 @@ const SESSION_SELECT = `
 function toSession(row: SessionRow): AgentSession {
   return {
     id: row.id,
+    selected: Boolean(row.selected),
+    conversationTitle: row.conversation_title,
     workspaceId: row.workspace_id,
     boxId: row.box_id,
     title: row.title,
@@ -97,13 +101,40 @@ export class SessionRepo {
     return row ? toSession(row) : null
   }
 
+  isSelected(id: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM agent_sessions WHERE id=? AND status='active' AND selected=1").get(id))
+  }
+
   findActiveByBox(workspaceId: string, boxId: string): AgentSession | null {
     const row = this.db
       .prepare<[string, string], SessionRow>(
-        `${SESSION_SELECT} WHERE s.workspace_id = ? AND s.box_id = ? AND s.status = 'active'`,
+        `${SESSION_SELECT} WHERE s.workspace_id = ? AND s.box_id = ? AND s.status = 'active' AND s.selected = 1`,
       )
       .get(workspaceId, boxId)
     return row ? toSession(row) : null
+  }
+
+  listByBox(workspaceId: string, boxId: string): AgentSession[] {
+    return this.db.prepare<[string, string], SessionRow>(`${SESSION_SELECT} WHERE s.workspace_id=? AND s.box_id=? AND s.status='active' ORDER BY s.created_at ASC,s.rowid ASC`)
+      .all(workspaceId, boxId).map(toSession)
+  }
+
+  select(id: string): void {
+    const session = this.get(id)
+    if (!session || session.lifecycle !== 'active') throw new Error('Cannot select an inactive conversation')
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE agent_sessions SET selected=0 WHERE workspace_id=? AND box_id=?').run(session.workspaceId, session.boxId)
+      this.db.prepare('UPDATE agent_sessions SET selected=1 WHERE id=?').run(id)
+    })()
+  }
+
+  nameConversation(id: string, text: string): void {
+    this.db.prepare("UPDATE agent_sessions SET conversation_title=? WHERE id=? AND conversation_title=''")
+      .run(text.replace(/\s+/g, ' ').trim().slice(0, 80), id)
+  }
+
+  renameConversation(id: string, title: string): void {
+    this.db.prepare('UPDATE agent_sessions SET conversation_title=? WHERE id=?').run(title, id)
   }
 
   listByWorkspace(workspaceId: string, lifecycle: SessionLifecycle): AgentSession[] {
@@ -121,12 +152,15 @@ export class SessionRepo {
   }
 
   create(input: NewSession, now = Date.now()): AgentSession {
-    this.db
-      .prepare(
-        `INSERT INTO agent_sessions (id, workspace_id, box_id, title, color, cli_provider, model, reasoning_effort, hermes_profile, hermes_profile_key, status, created_at)
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE agent_sessions SET selected=0 WHERE workspace_id=? AND box_id=?').run(input.workspaceId, input.boxId)
+      this.db
+        .prepare(
+          `INSERT INTO agent_sessions (id, workspace_id, box_id, title, color, cli_provider, model, reasoning_effort, hermes_profile, hermes_profile_key, status, created_at)
          VALUES (@id, @workspaceId, @boxId, @title, @color, @cliProvider, @model, @reasoningEffort, @hermesProfile, @hermesProfileKey, 'active', @now)`,
-      )
-      .run({ ...input, model: input.model ?? '', reasoningEffort: input.reasoningEffort ?? '', hermesProfile: input.hermesProfile ?? '', hermesProfileKey: input.hermesProfileKey ?? '', now })
+        )
+        .run({ ...input, model: input.model ?? '', reasoningEffort: input.reasoningEffort ?? '', hermesProfile: input.hermesProfile ?? '', hermesProfileKey: input.hermesProfileKey ?? '', now })
+    })()
     const created = this.get(input.id)
     if (!created) throw new Error('Session insert failed')
     return created
@@ -196,7 +230,7 @@ export class SessionRepo {
     this.db
       .prepare(
         `UPDATE agent_sessions
-         SET status = 'settled', settled_at = @now, cli_resume_id = @resumeId,
+         SET status = 'settled', selected = 0, settled_at = @now, cli_resume_id = @resumeId,
              box_snapshot_json = @snapshot,
              title = COALESCE(@title, title), color = COALESCE(@color, color)
          WHERE id = @id`,
@@ -220,6 +254,7 @@ export class SessionRepo {
 
   markActive(id: string): void {
     this.db.prepare("UPDATE agent_sessions SET status = 'active', settled_at = NULL WHERE id = ?").run(id)
+    this.select(id)
   }
 
   delete(id: string): boolean {

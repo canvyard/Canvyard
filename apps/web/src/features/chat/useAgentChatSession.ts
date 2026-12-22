@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentCardShape } from '../../canvas/shapes/AgentCardShapeUtil'
 import { daemonSocket } from '../../api/socket'
+import { api } from '../../api/rest'
 import { initialAgentChatSession, updateAgentChatSession } from './agentChatSession'
 
 export function useAgentChatSession(workspaceId: string, box: AgentCardShape, flush: () => Promise<void>, projectSettingsKey = '') {
@@ -35,5 +36,22 @@ export function useAgentChatSession(workspaceId: string, box: AgentCardShape, fl
     daemonSocket.send({ type: 'session.open', workspaceId, boxId: box.id, title: box.props.title, color: box.props.color })
   }, [workspaceId, box.id, box.props.title, box.props.color, state.session])
 
-  return state
+  const changeConversation = async (sessionId?: string) => {
+    setState(previous => ({ ...previous, loading: true, error: null }))
+    try {
+      await flush()
+      const current = boxRef.current
+      daemonSocket.send({ type: 'session.open', workspaceId, boxId: current.id, title: current.props.title, color: current.props.color,
+        ...(sessionId ? { sessionId } : { newConversation: true }) })
+    } catch (error) {
+      setState(previous => ({ ...previous, loading: false, error: error instanceof Error ? error.message : 'Unable to open conversation' }))
+    }
+  }
+
+  const renameConversation = async (sessionId: string, title: string) => {
+    const { session } = await api.renameConversation(sessionId, title)
+    setState(previous => updateAgentChatSession(previous, { type: 'session.renamed', session }, workspaceId, box.id))
+  }
+
+  return { ...state, selectConversation: (sessionId: string) => changeConversation(sessionId), newConversation: () => changeConversation(), renameConversation }
 }

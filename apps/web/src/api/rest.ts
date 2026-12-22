@@ -13,6 +13,7 @@ import type {
   HealthResponse,
   LocalAgentInfo,
   AgentModelCatalog,
+  AgentSession,
   CliProvider,
   CliQuotaSnapshot,
   LocalFolderResponse,
@@ -221,6 +222,11 @@ export const api = {
 
   getSessionMessages: (sessionId: string) =>
     request<SessionHistoryResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/messages`),
+
+  renameConversation: (sessionId: string, conversationTitle: string) =>
+    request<{ session: AgentSession }>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH', body: JSON.stringify({ conversationTitle }),
+    }),
 
   settleSession: (sessionId: string) =>
     request<SettleResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/settle`, {

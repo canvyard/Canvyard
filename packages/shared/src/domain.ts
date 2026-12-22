@@ -104,6 +104,10 @@ export type SessionLifecycle = (typeof SESSION_LIFECYCLES)[number]
 
 export interface AgentSession {
   id: string
+  /** Conversation label, independent of the agent's name. */
+  conversationTitle?: string
+  /** The conversation currently selected for this box. */
+  selected?: boolean
   workspaceId: string
   /** Canvas shape id of the Agent card (e.g. `shape:abc123`). */
   boxId: string

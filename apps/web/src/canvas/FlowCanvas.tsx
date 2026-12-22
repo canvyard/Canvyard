@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ReactFlow, ReactFlowProvider, Handle, Position, NodeResizer, BaseEdge, EdgeLabelRenderer,
-  ConnectionMode, SelectionMode, MarkerType, useReactFlow,
+  ConnectionMode, SelectionMode, MarkerType, useReactFlow, useReactFlowStoreApi,
   type Node, type Edge, type NodeProps, type EdgeProps, type NodeChangeset, type EdgeChangeset, type Connection,
 } from '@xyflow/react'
 import {
@@ -22,12 +22,14 @@ import { arrowGeometry, constrainContextPane, finishNodeDrop } from './engine/ge
 import { CanvasAnnotation } from './CanvasAnnotation.tsx'
 import { CanvasLine } from './CanvasLine.tsx'
 import { ArrowBendHandle } from './ArrowBendHandle.tsx'
+import { marqueeArrowIds } from './canvasSelection.ts'
 import { beginCanvasText, createCanvasText, textFor } from './canvasText.ts'
 import { canvasInk, canvasStrokeWidth } from './canvasStyles.ts'
 import { snapCanvasMove, normalizeStroke, type AlignmentGuide } from './canvasGestures.ts'
 import { CanvasPanGesture, shiftWheelDelta } from './canvasPan.ts'
 import { CanvasContextMenu } from './ui/CanvasContextMenu'
 import { isAgentCardCollapsed, toggleAgentCardDisplay } from './agentCardDisplay'
+import { isWidgetCardCollapsed } from './widgetCardDisplay'
 
 export type CanvasNode = Node<{ shape: TLShape | null }, 'item' | 'endpoint'>
 export type CanvasEdge = Edge<{ shape: TLArrowShape }, 'connection'>
@@ -46,17 +48,27 @@ function CanvasItem({ data, selected }: NodeProps<CanvasNode>) {
   const locked = useValue('node locked', () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape), [editor, shape])
   const editing = useValue('node editing', () => editor.getEditingShapeId() === shape.id, [editor, shape.id])
   const collapsed = shape.type === 'agent-box' && isAgentCardCollapsed(shape as AgentCardShape)
+    || shape.type === 'widget-box' && isWidgetCardCollapsed(shape as WidgetBoxShape)
   const line = shape.type === 'line'
   const textResize=useRef<{pointer:number;x:number;width:number;zoom:number}|null>(null)
   const resizable = selected && !editing && !locked && !collapsed && !line && shape.type !== 'group'
+  const startResize = useCallback(() => {
+    editor.beginHistoryGroup('resize canvas item')
+    editor.setInputState({ isDragging: true })
+  }, [editor])
+  const finishResize = useCallback(() => {
+    if (shape.type === 'frame') constrainContextPane(editor, shape.id)
+    editor.setInputState({ isDragging: false })
+    editor.endHistoryGroup()
+  }, [editor, shape.id, shape.type])
   return <div data-canvas-shape={shape.id} data-shape-type={shape.type} className={`canvas-item h-full w-full ${line?'canvas-line-item':''} ${selected && !editing && !line ? 'canvas-item-selected' : ''}`} style={{ opacity: shape.opacity, transform: editor.getShapePageTransform(shape).rotation ? `rotate(${editor.getShapePageTransform(shape).rotation}rad)` : undefined, transformOrigin: '0 0', pointerEvents:line?'none':undefined }}>
     {shape.type==='text'?resizable&&<button type="button" aria-label="Resize text width" className="canvas-text-width-handle nodrag nopan absolute right-0 top-1/2 z-10 -translate-y-1/2 translate-x-1/2"
       onPointerDown={event=>{event.preventDefault();event.stopPropagation();textResize.current={pointer:event.pointerId,x:event.clientX,width:Number(shape.props['w']),zoom:editor.getZoomLevel()};event.currentTarget.setPointerCapture(event.pointerId);editor.beginHistoryGroup('wrap canvas text');editor.updateShape({id:shape.id,type:shape.type,props:{autoSize:false}})}}
       onPointerMove={event=>{event.stopPropagation();const resize=textResize.current;if(resize&&resize.pointer===event.pointerId)editor.updateShape({id:shape.id,type:shape.type,props:{w:Math.max(24,resize.width+(event.clientX-resize.x)/resize.zoom)}})}}
       onPointerUp={event=>{event.stopPropagation();textResize.current=null;editor.endHistoryGroup();if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId)}}
       onPointerCancel={()=>{textResize.current=null;editor.endHistoryGroup()}} onLostPointerCapture={()=>{if(textResize.current){textResize.current=null;editor.endHistoryGroup()}}}
-      onClick={event=>event.stopPropagation()} onKeyDown={event=>{event.stopPropagation();if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();editor.markHistoryStoppingPoint('wrap canvas text');editor.updateShape({id:shape.id,type:shape.type,props:{autoSize:false,w:Math.max(24,Number(shape.props['w'])+(event.key==='ArrowLeft'?-1:1)*(event.shiftKey?40:10))}})}}}/>:<NodeResizer isVisible={resizable} minWidth={shape.type === 'agent-box' || shape.type === 'frame' || shape.type === 'widget-box' ? 240 : 40} minHeight={shape.type === 'frame' ? 180 : shape.type === 'agent-box' ? shape.meta['subagentTaskId'] ? 160 : 190 : shape.type === 'widget-box' ? 150 : 32}
-      onResizeStart={() => editor.beginHistoryGroup('resize canvas item')} onResizeEnd={() => { if (shape.type === 'frame') constrainContextPane(editor, shape.id); editor.endHistoryGroup() }} />}
+      onClick={event=>event.stopPropagation()} onKeyDown={event=>{event.stopPropagation();if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();editor.markHistoryStoppingPoint('wrap canvas text');editor.updateShape({id:shape.id,type:shape.type,props:{autoSize:false,w:Math.max(24,Number(shape.props['w'])+(event.key==='ArrowLeft'?-1:1)*(event.shiftKey?40:10))}})}}}/>:<NodeResizer nodeId={shape.id} isVisible={resizable} minWidth={shape.type === 'agent-box' || shape.type === 'frame' || shape.type === 'widget-box' ? 240 : 40} minHeight={shape.type === 'frame' ? 180 : shape.type === 'agent-box' ? shape.meta['subagentTaskId'] ? 160 : 190 : shape.type === 'widget-box' ? 150 : 32}
+      onResizeStart={startResize} onResizeEnd={finishResize} />}
     {shape.type === 'agent-box' ? <AgentCardNode shape={shape as AgentCardShape} />
       : shape.type === 'widget-box' ? <WidgetBoxNode shape={shape as WidgetBoxShape} />
         : shape.type === 'frame' ? <ContextPaneNode shape={shape as TLFrameShape} />
@@ -152,6 +164,7 @@ function createConnection(editor: Editor, from: string, to: string) {
 function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;onMount:(editor:Editor|null)=>void}) {
   const pan = useMemo(() => new CanvasPanGesture(editor), [editor])
   const flow = useReactFlow<CanvasNode,CanvasEdge>()
+  const {selectionStore,viewportStore}=useReactFlowStoreApi<CanvasNode,CanvasEdge>()
   const flowRef = useRef(flow)
   flowRef.current = flow
   const ref = useRef<HTMLDivElement>(null)
@@ -174,6 +187,18 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
   const viewport = useValue('canvas viewport', () => editor.getViewport(), [editor])
   const nextStyle = useValue('drawing style', () => editor.getStyleForNextShape(tool), [editor,tool])
   const revision = useValue('canvas records revision', () => editor.store.revision.get(), [editor])
+  useEffect(()=>{
+    if(tool!=='select')return
+    // React Flow derives marquee edges from selected nodes, which misses free
+    // arrows. Select arrows by their visible curve whenever the rectangle changes.
+    return selectionStore.subscribe((state,previous)=>{
+      const rect=state.userSelectionRect
+      if(!rect||rect===previous.userSelectionRect||!rect.width||!rect.height)return
+      const [x,y,zoom]=viewportStore.getState().transform
+      const nodes=editor.getSelectedShapeIds().filter(id=>editor.getShape(id)?.type!=='arrow')
+      editor.select(...nodes,...marqueeArrowIds(editor,rect,{x,y,zoom}))
+    })
+  },[editor,selectionStore,viewportStore,tool])
   useLayoutEffect(() => {
     editor.attachContainer(ref.current)
     editor.options.onBeforeCopyToClipboard = ({content}) => canvasClipboardContent(editor,content)
@@ -207,7 +232,9 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       const size=shapeSize(shape)
       // These handles have fixed positions. Supplying their bounds keeps edges
       // mounted during record updates and while text editing hides the DOM handles.
-      return {id:shape.id,type:'item',position,data:{shape},...size,
+      // The resizer reads measured dimensions even when explicit handle bounds
+      // let React Flow skip DOM measurement. Keep both sets of bounds in sync.
+      return {id:shape.id,type:'item',position,data:{shape},...size,measured:{width:size.width,height:size.height},
         handles:[{id:'in',type:'target',position:Position.Left,x:-5,y:size.height/2-5,width:10,height:10},{id:'out',type:'source',position:Position.Right,x:size.width-5,y:size.height/2-5,width:10,height:10}],
         selected:selection.has(shape.id)&&shape.id!==editingId,draggable:!locked&&!editor.isShapeOrAncestorLocked(shape)&&tool==='select'&&shape.id!==editingId,selectable:tool==='select'&&shape.id!==editingId,connectable:!locked&&shape.id!==editingId,
         zIndex:shape.type==='frame'?-100:shape.type==='group'?-50:1, ...(shape.type==='line'?{className:'canvas-line-node',style:{pointerEvents:'none'}}:{}), ...(shape.type==='frame'?{dragHandle:'.canvas-pane-drag-handle'}:{})}
@@ -470,7 +497,7 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
         if(tool==='text'&&['text','note','geo'].includes(shape.type)){beginCanvasText(editor,shape.id);return}
         if(!['select','hand'].includes(tool)){placeShape(tool,point);return}
         if(tool!=='select')return
-        if(shape.type==='widget-box'&&(Number(shape.props['w'])<480||Number(shape.props['h'])<320))openWidgetIdAtom.set(String(shape.props['widgetId']))
+        if(shape.type==='widget-box'&&!isWidgetCardCollapsed(shape as WidgetBoxShape)&&(Number(shape.props['w'])<480||Number(shape.props['h'])<320))openWidgetIdAtom.set(String(shape.props['widgetId']))
         if(shape.type==='agent-box'&&shape.meta['subagentTaskId'])openChatForBox(shape.id)
       }}
       onDoubleClick={event=>{if(tool!=='select'||locked||!(event.target instanceof Element)||!event.target.closest('.react-flow__pane'))return;event.preventDefault();placeShape('text',editor.screenToPage({x:event.clientX,y:event.clientY}))}}

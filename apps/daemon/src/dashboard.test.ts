@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { arrangeDashboardLayouts, changeDashboardLayout, nextDashboardLayout, type NamedDashboard, type CanvasRecord, type DashboardLayout, type DashboardPlacement, type DashboardWidgetsResponse, type ServerMsg, type Widget } from '@canvyard/shared'
+import { arrangeDashboardLayouts, changeDashboardLayout, dashboardWidgetBounds, toggleDashboardWidget, nextDashboardLayout, type NamedDashboard, type CanvasRecord, type DashboardLayout, type DashboardPlacement, type DashboardWidgetsResponse, type ServerMsg, type Widget } from '@canvyard/shared'
 import { createApp } from './server'
 import { loadConfig } from './config'
 import { isDashboardPath, parseWorkspaceSlug, workspacePath } from '../../web/src/lib/paths'
@@ -182,6 +182,38 @@ describe('cross-project widget dashboard', { timeout: 10_000 }, () => {
     assert.equal((await list())[0]!.layoutRevision, 1)
   })
 
+  it('persists dashboard icon state and its original size independently from other boards and the source card', async () => {
+    const widget = publish(a)
+    const other = created.ctx.widgets.createDashboard('Other board')
+    created.ctx.widgets.setPinned(a, widget.id, true)
+    created.ctx.widgets.setPinned(a, widget.id, true, Date.now(), other.id)
+    const source = created.ctx.canvas.getRecord(a, widget.boxId)
+    created.ctx.widgets.patchState(a, widget.id, { 'custom:note': 'Keep this note' })
+    const original = { x: 208, y: 112, w: 760, h: 560 }
+    const collapsed = toggleDashboardWidget(original)
+    const response = await place(a, widget.id, collapsed)
+    assert.equal(response.statusCode, 200)
+    assert.deepEqual(response.json<DashboardPlacement>().layout, collapsed)
+    assert.ok(events.some(event => event.type === 'dashboard.layout.updated' && event.layout.collapsed))
+    assert.equal(created.ctx.widgets.dashboard(other.id).widgets[0]!.layout.collapsed, undefined)
+    assert.deepEqual(created.ctx.canvas.getRecord(a, widget.boxId), source)
+    await created.app.close()
+    created = await createApp(loadConfig({ CANVYARD_HOME: path.join(home, 'data') }))
+    const restored = (await list())[0]!
+    assert.deepEqual(restored.layout, collapsed)
+    const moved = changeDashboardLayout(restored.layout, 'move', 80, 48)
+    await place(a, widget.id, moved)
+    await pin(a, widget.id, false); await pin(a, widget.id)
+    assert.deepEqual((await list())[0]!.layout, moved)
+    const expanded = toggleDashboardWidget(moved)
+    await place(a, widget.id, expanded)
+    assert.deepEqual((await list())[0]!.layout, { ...original, x: 288, y: 160 })
+    assert.equal(created.ctx.widgets.getState(a, widget.id).values['custom:note'], 'Keep this note')
+    assert.deepEqual(created.ctx.canvas.getRecord(a, widget.boxId), source)
+    assert.equal((await place(a, widget.id, { ...original, collapsed: 'true' })).statusCode, 400)
+    assert.equal((await place(a, widget.id, { ...collapsed, w: 56, h: 56 })).statusCode, 400)
+  })
+
   it('places new pins in free space and rejects layout writes to unavailable or foreign widgets', async () => {
     const first = publish(a), second = publish(b)
     assert.equal((await place(a, first.id, { x: 0, y: 0, w: 480, h: 420 })).statusCode, 409)
@@ -353,6 +385,7 @@ describe('cross-project widget dashboard', { timeout: 10_000 }, () => {
     created.ctx.widgets.patchState(a, first.id, { 'custom:note': 'Keep this note' })
     const version = runMigrations(created.ctx.db)
     // Reconstruct the shipped v23 representation, including an unpinned remembered placement.
+    created.ctx.db.exec("DROP INDEX one_selected_session_per_box; DROP INDEX sessions_box; ALTER TABLE agent_sessions DROP COLUMN selected; ALTER TABLE agent_sessions DROP COLUMN conversation_title; CREATE UNIQUE INDEX one_active_session_per_box ON agent_sessions(workspace_id,box_id) WHERE status='active';")
     created.ctx.db.exec('ALTER TABLE workspaces DROP COLUMN hermes_profile; ALTER TABLE agent_sessions DROP COLUMN hermes_profile; ALTER TABLE agent_sessions DROP COLUMN hermes_profile_key; ALTER TABLE agent_sessions DROP COLUMN hermes_history_after; ALTER TABLE agent_context_captures DROP COLUMN hermes_profile; ALTER TABLE workspaces DROP COLUMN hermes_model; DROP TABLE bridge_receipts; DROP TABLE dashboard_widgets; DROP TABLE dashboards; PRAGMA user_version=23;')
     created.ctx.db.prepare('UPDATE widgets SET pinned_at=?,dashboard_layout_json=?,dashboard_layout_revision=? WHERE id=?').run(123, JSON.stringify(firstLayout), 7, first.id)
     created.ctx.db.prepare('UPDATE widgets SET pinned_at=NULL,dashboard_layout_json=?,dashboard_layout_revision=? WHERE id=?').run(JSON.stringify(secondLayout), 3, second.id)
@@ -376,6 +409,7 @@ describe('cross-project widget dashboard', { timeout: 10_000 }, () => {
     created.ctx.widgets.patchState(a, first.id, { 'custom:completed': 3 })
     const source = created.ctx.canvas.getSnapshot(a)
     const latestVersion = runMigrations(created.ctx.db)
+    created.ctx.db.exec("DROP INDEX one_selected_session_per_box; DROP INDEX sessions_box; ALTER TABLE agent_sessions DROP COLUMN selected; ALTER TABLE agent_sessions DROP COLUMN conversation_title; CREATE UNIQUE INDEX one_active_session_per_box ON agent_sessions(workspace_id,box_id) WHERE status='active';")
     created.ctx.db.exec('ALTER TABLE workspaces DROP COLUMN hermes_profile; ALTER TABLE agent_sessions DROP COLUMN hermes_profile; ALTER TABLE agent_sessions DROP COLUMN hermes_profile_key; ALTER TABLE agent_sessions DROP COLUMN hermes_history_after; ALTER TABLE agent_context_captures DROP COLUMN hermes_profile; ALTER TABLE workspaces DROP COLUMN hermes_model; DROP TABLE bridge_receipts; DROP TABLE dashboard_widgets; DROP TABLE dashboards;')
     created.ctx.db.exec('DROP TABLE task_action_receipts; DROP TABLE project_tasks; DROP TABLE agent_roles; DROP TABLE role_presets;')
     created.ctx.db.exec('ALTER TABLE messages DROP COLUMN prompt_receipt_json;')
@@ -393,6 +427,35 @@ describe('dashboard layout interaction and save ordering', () => {
   const base: DashboardLayout = { x: 0, y: 0, w: 480, h: 420 }
   const deferred = <T>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done }); return { promise, resolve } }
   const tick = () => new Promise(resolve => setImmediate(resolve))
+
+  it('uses icon bounds for packing while preserving the original dimensions through moving and arranging', () => {
+    const original = { ...base, w: 760, h: 560 }
+    const icon = toggleDashboardWidget(original)
+    assert.deepEqual(dashboardWidgetBounds(icon), { ...icon, w: 56, h: 56 })
+    assert.deepEqual(changeDashboardLayout(icon, 'resize', 100, 100), icon)
+    assert.deepEqual(toggleDashboardWidget(changeDashboardLayout(icon, 'move', 80, 48)), { ...original, x: 80, y: 48 })
+    const arranged = arrangeDashboardLayouts([icon, icon, base], 375)
+    assert.deepEqual(arranged.map(layout => [layout.x, layout.y, layout.w, layout.h]), [[0, 0, 760, 560], [80, 0, 760, 560], [0, 80, 368, 420]])
+    assert.deepEqual(toggleDashboardWidget(arranged[1]!), { ...original, x: 80, y: 0 })
+  })
+
+  it('serializes collapse then restore during an in-flight save and recovers a failed collapsed placement', async () => {
+    const first = deferred<DashboardPlacement>(), second = deferred<DashboardPlacement>()
+    let calls = 0, cached: { layout: DashboardLayout; pending: boolean } | null = null
+    const options = { save: () => (++calls === 1 ? first.promise : second.promise), readCache: () => cached, writeCache: (value: { layout: DashboardLayout; pending: boolean }) => { cached = structuredClone(value) } }
+    const store = new DashboardLayoutStore({ layout: base, revision: 0 }, options)
+    const icon = toggleDashboardWidget(base)
+    store.set(icon); store.set(base)
+    first.resolve({ layout: icon, revision: 1 }); await tick()
+    assert.deepEqual(store.getSnapshot().layout, base)
+    second.resolve({ layout: base, revision: 2 }); await tick()
+    assert.deepEqual(store.getSnapshot().layout, base)
+    const failed = new DashboardLayoutStore({ layout: base, revision: 0 }, { ...options, save: async () => { throw Error('Offline') } })
+    failed.set(icon); await tick()
+    const reloaded = new DashboardLayoutStore({ layout: base, revision: 0 }, options)
+    assert.deepEqual(reloaded.getSnapshot().layout, icon)
+    assert.deepEqual(toggleDashboardWidget(reloaded.getSnapshot().layout), base)
+  })
 
   it('bounds movement and resizing and arranges varied widgets without overlap on narrow screens', () => {
     assert.deepEqual(changeDashboardLayout(base, 'move', -100, 25), { ...base, y: 24 })

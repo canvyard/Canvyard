@@ -21,6 +21,8 @@ export const ClientMsgSchema = z.discriminatedUnion('type', [
     title: z.string().max(200),
     color: z.string().max(64),
     provider: z.enum(CLI_PROVIDERS).optional(),
+    sessionId: z.string().min(1).optional(),
+    newConversation: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('session.use-primary'),
@@ -61,10 +63,11 @@ export type ServerMsg =
   | { type: 'agent.task.completed'; id: string; workspaceId: string; boxId: string; sessionId: string; title: string; completedAt: number }
   | { type: 'session.activity'; sessionId: string; workspaceId: string; boxId: string; activity: AgentActivity }
   | { type: 'session.execution'; session: AgentSession }
+  | { type: 'session.renamed'; session: AgentSession }
   | { type: 'agent.delivery'; delivery: AgentDelivery }
   | { type: 'agent.inbox'; workspaceId: string; boxId: string; paused: boolean }
   | { type: 'context.captured'; workspaceId: string; boxId: string; captureId: string }
-  | { type: 'session.opened'; session: AgentSession; messages: ChatMessage[]; status?: AgentStatus; activity?: AgentActivity; streamingText?: string }
+  | { type: 'session.opened'; session: AgentSession; conversations?: AgentSession[]; messages: ChatMessage[]; status?: AgentStatus; activity?: AgentActivity; streamingText?: string }
   | { type: 'chat.delta'; sessionId: string; workspaceId: string; boxId: string; text: string }
   | { type: 'chat.stream'; deliveryId?: string; sessionId: string; workspaceId: string; boxId: string; text: string }
   | { type: 'chat.message'; message: ChatMessage; workspaceId: string; boxId: string }

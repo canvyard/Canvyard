@@ -63,7 +63,7 @@ export function HistoryModal({ session, onClose }: HistoryModalProps) {
                   style={{ color: palette.headerText }}
                   className="truncate text-sm font-semibold"
                 >
-                  {session?.title ?? 'Settled agent'}
+                  {session?.conversationTitle || session?.title || 'Settled agent'}
                 </Dialog.Title>
                 <Dialog.Description className="text-[11px] text-slate-600">
                   Settled{' '}

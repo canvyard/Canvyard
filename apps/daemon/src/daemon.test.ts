@@ -123,7 +123,7 @@ describe('daemon', () => {
 
     const { session } = ctx.sessions.open({ workspaceId, boxId: 'shape:box1', title: 'Researcher', color: 'violet' })
     const again = ctx.sessions.open({ workspaceId, boxId: 'shape:box1', title: 'Researcher', color: 'violet' })
-    assert.equal(again.session.id, session.id, 'one active session per box')
+    assert.equal(again.session.id, session.id, 'opening a box resumes its selected conversation')
 
     ctx.sessions.send(session.id, 'hello')
     await new Promise((r) => setTimeout(r, 30))
@@ -136,7 +136,7 @@ describe('daemon', () => {
     ])
     assert.deepEqual(
       events.map((e) => (e.type === 'session.status' ? `status:${e.status}` : e.type)),
-      ['chat.message', 'session.activity', 'status:working', 'context.captured', 'chat.message', 'agent.task.completed', 'session.activity', 'status:idle'],
+      ['session.execution', 'chat.message', 'session.activity', 'status:working', 'context.captured', 'chat.message', 'agent.task.completed', 'session.activity', 'status:idle'],
     )
   })
 

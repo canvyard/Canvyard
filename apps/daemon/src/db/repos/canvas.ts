@@ -1,4 +1,5 @@
 import type { CanvasRecord } from '@canvyard/shared'
+import { widgetCardSize } from '@canvyard/shared'
 import type { Db } from '../connection'
 
 /** Persisted document record types, retained for existing board compatibility. */
@@ -71,12 +72,17 @@ export class CanvasRepo {
           continue
         }
         const shapeType = record.typeName === 'shape' && typeof record['type'] === 'string' ? record['type'] : null
+        const props = (record['props'] ?? {}) as Record<string, unknown>
+        const meta = (record['meta'] ?? {}) as Record<string, unknown>
+        const normalized = shapeType === 'widget-box'
+          ? { ...record, props: { ...props, ...widgetCardSize(props, meta['widgetBoxCollapsed'] === true) } }
+          : record
         upsert.run({
           workspaceId,
           recordId: record.id,
           typeName: record.typeName,
           shapeType,
-          data: JSON.stringify(record),
+          data: JSON.stringify(normalized),
           now,
         })
         result.put++

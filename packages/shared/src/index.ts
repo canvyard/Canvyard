@@ -8,6 +8,7 @@ export * from './quota.ts'
 export * from './communication.ts'
 export * from './contextChanges.ts'
 export * from './widgets.ts'
+export * from './widgetCardLayout.ts'
 export * from './dashboard.ts'
 export * from './subagents.ts'
 

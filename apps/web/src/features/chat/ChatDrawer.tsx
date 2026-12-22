@@ -13,6 +13,7 @@ import { AgentReplyText } from './AgentReplyText'
 import { replyDisplayText } from './agentReply'
 import { commandQuery, commandSuggestions } from './chatCommands'
 import { useChatCommands } from './useChatCommands'
+import { ConversationPicker } from './ConversationPicker'
 
 export interface ChatDrawerProps {
   workspaceId: string
@@ -39,6 +40,10 @@ export interface ChatDrawerProps {
   onStop: () => void | Promise<void>
   onOpenCommunication: () => void
   session: AgentSession | null
+  conversations: AgentSession[]
+  onSelectConversation: (sessionId: string) => Promise<void>
+  onNewConversation: () => Promise<void>
+  onRenameConversation: (sessionId: string, title: string) => Promise<void>
   messages: ChatMessage[]
   loading: boolean
   settling: boolean
@@ -73,6 +78,10 @@ export function ChatDrawer({
   onStop,
   onOpenCommunication,
   session,
+  conversations,
+  onSelectConversation,
+  onNewConversation,
+  onRenameConversation,
   messages,
   loading,
   settling,
@@ -81,7 +90,12 @@ export function ChatDrawer({
   onSettle,
   onClose,
 }: ChatDrawerProps) {
-  const [draft, setDraft] = useState('')
+  const [draft, setDraftValue] = useState('')
+  const drafts = useRef(new Map<string, string>())
+  const setDraft = (value: string) => {
+    if (session) drafts.current.set(session.id, value)
+    setDraftValue(value)
+  }
   const requests = useAgentPrompts(workspaceId, boxId, open)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
@@ -111,11 +125,11 @@ export function ChatDrawer({
   }, [selectedCommand, showCommands])
 
   useEffect(() => {
-    setDraft('')
+    setDraftValue(session ? drafts.current.get(session.id) ?? '' : '')
     setSendError(null)
     setCommandsDismissed(false)
     setCommandIndex(0)
-  }, [boxId])
+  }, [boxId, session?.id])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -206,13 +220,13 @@ export function ChatDrawer({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            {status === 'working' && (!observed || nativeControls?.canStop) && <button type="button" data-testid="chat-stop-btn" disabled={stopping} onClick={() => { setStopping(true); setSendError(null); void Promise.resolve().then(onStop).catch(error => { setStopping(false); setSendError(error instanceof Error ? error.message : 'Unable to stop task.') }) }} className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-xs text-rose-700 disabled:opacity-50"><Square className="h-3 w-3" />{stopping ? 'Stopping…' : 'Stop'}</button>}
+            {(status === 'working' || status === 'needs_attention') && (!observed || nativeControls?.canStop) && <button type="button" data-testid="chat-stop-btn" disabled={stopping} onClick={() => { setStopping(true); setSendError(null); void Promise.resolve().then(onStop).catch(error => { setStopping(false); setSendError(error instanceof Error ? error.message : 'Unable to stop task.') }) }} className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-xs text-rose-700 disabled:opacity-50"><Square className="h-3 w-3" />{stopping ? 'Stopping…' : 'Stop'}</button>}
             <button
               type="button"
               data-testid="drawer-settle-btn"
               disabled={editingLocked || settling || (observed && status === 'working')}
               onClick={onSettle}
-              title="Move agent to Settled agents"
+              title="Archive this conversation"
               className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300/80 bg-white/90 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -231,6 +245,10 @@ export function ChatDrawer({
             </button>
           </div>
         </div>
+
+        {!observed && !session?.isSubagent && <ConversationPicker key={session?.id ?? ''} session={session} conversations={conversations}
+          disabled={loading || settling || sending || stopping || status === 'working'} renameDisabled={loading || settling}
+          onSelect={onSelectConversation} onNew={onNewConversation} onRename={onRenameConversation} />}
 
         {!observed && <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
           <span className="shrink-0 text-[11px] text-slate-500">Agent</span>

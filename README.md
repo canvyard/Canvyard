@@ -67,6 +67,8 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173).
 2. Add an **Agent card** from the canvas toolbar and choose an installed provider.
 3. Open **Chat** to give it a task, or use **Project Chat** to coordinate agents.
 
+Each AgentBox can keep multiple conversations. In **Chat**, use **New** to start a fresh history and the **Conversation** menu to return to an earlier one. Click the pencil beside the menu to rename the selected conversation; Enter saves and Escape cancels. Custom names remain after new messages, reloads and archival. Conversations share the box's SOUL.md, provider settings and connected project context, while retaining separate transcripts and native resume IDs. Wait for the current task to finish, or stop it, before creating or switching conversations. Project Chat and incoming handoffs use the selected conversation. **Settle** archives that conversation; the box stays on the canvas until its last conversation is settled.
+
 To run agent tasks, install and authenticate a supported CLI yourself and make it available on your `PATH`: `codex`, `claude` or `agy`. Optional Hermes agents use `hermes acp`, with Hermes's own profiles, models and sign-in; see [Hermes ACP setup](docs/hermes-bridge.md#hermes-as-an-optional-acp-agent). Hermes is not required to use Canvyard.
 
 The SQLite dependency uses a prebuilt native module when available. Python and your platform's C/C++ build tools may be needed if it must compile locally.

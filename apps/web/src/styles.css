@@ -211,7 +211,9 @@
 .canvas-icon-button:focus-visible { outline:2px solid #6366f1; outline-offset:2px; }
 .canvas-icon-button:disabled { opacity:.35; cursor:default; }
 .canvas-item { position:relative; }
-.canvas-item-selected { outline:1.5px solid #6366f1; outline-offset:3px; border-radius:12px; }
+.canvas-item-selected { outline:1.5px solid #6366f1; outline-offset:-1px; border-radius:12px; --xy-resize-background-color:#6366f1; }
+/* The rounded outline is the selection border; retain the edge hit areas. */
+.canvas-item > .react-flow__resize-control.line { border-color:transparent; }
 .react-flow__node-item { background:transparent; border:0; padding:0; }
 .react-flow__node-item:focus-visible { outline:2px solid #6366f1; outline-offset:4px; }
 .react-flow__node-endpoint { pointer-events:none !important; }

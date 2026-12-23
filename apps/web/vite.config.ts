@@ -3,9 +3,10 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { loadDaemonPort } from '../daemon/src/config'
+import { BUILD_COMMIT, loadDaemonPort } from '../daemon/src/config'
 
 const daemonTarget = `http://127.0.0.1:${loadDaemonPort()}`
+const application = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {version: string}
 
 // Ship the same complete third-party notices with every browser distribution.
 function thirdPartyNotices(): Plugin {
@@ -22,6 +23,7 @@ function thirdPartyNotices(): Plugin {
 }
 
 export default defineConfig({
+  define: {__CANVYARD_VERSION__: JSON.stringify(application.version), __CANVYARD_COMMIT__: JSON.stringify(BUILD_COMMIT)},
   plugins: [react(), thirdPartyNotices()],
   build: {
     cssMinify: 'esbuild',

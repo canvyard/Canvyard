@@ -12,6 +12,7 @@ import { readProjectEnv } from '../fs/projectEnv'
 import { conflict } from '../errors'
 
 export interface WidgetRefreshOptions {
+  maintenance?: () => boolean
   now?: () => number
   pollMs?: number
   timeoutMs?: number
@@ -63,7 +64,7 @@ export class WidgetRefreshService {
   }
 
   tick(): void {
-    if (this.closed) return
+    if (this.closed || this.options.maintenance?.()) return
     for (const [id, run] of this.runs) {
       const row = this.db.prepare<[string], { workspace_id: string }>('SELECT workspace_id FROM widgets WHERE id=?').get(id)
       if (!row || !this.canvas.getRecord(row.workspace_id, `shape:widget-${id}`)) this.cancel(run)
@@ -87,7 +88,7 @@ export class WidgetRefreshService {
   }
 
   private requireRunnable(workspaceId: string, id: string): { widget: Widget; directory: string } {
-    if (this.closed) throw conflict('The widget refresh runner is stopping.')
+    if (this.closed || this.options.maintenance?.()) throw conflict('The widget refresh runner is paused or stopping.')
     const widget = this.widgets.get(workspaceId, id)
     if (widget.status !== 'published' || !widget.fetcherScript || !this.canvas.getRecord(workspaceId, widget.boxId)) throw conflict('Only published widgets with a fetch script can refresh.')
     const bound = this.db.prepare<[string], { approved_project_dir: string | null }>('SELECT approved_project_dir FROM widgets WHERE id=?').get(id)!

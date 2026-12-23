@@ -1,0 +1,73 @@
+name: Prepare release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Validate tagged source
+        env:
+          RELEASE_PRIVACY_POLICY: ${{ secrets.CANVYARD_RELEASE_PRIVACY_POLICY }}
+        run: |
+          if [ -n "$RELEASE_PRIVACY_POLICY" ]; then
+            export CANVYARD_RELEASE_PRIVACY_POLICY="$RELEASE_PRIVACY_POLICY"
+          fi
+          node scripts/check-repository.mjs
+          node scripts/version.mjs --check "$GITHUB_REF_NAME"
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          pnpm notices
+          pnpm typecheck
+          pnpm test
+          pnpm test:hermes
+          pnpm test:release
+          pnpm notices:check
+          pnpm build
+          pnpm release:check
+          pnpm release:source --out "$RUNNER_TEMP/Canvyard-source.tar.gz"
+          node scripts/inspect-release.mjs "$RUNNER_TEMP/Canvyard-source.tar.gz"
+  draft:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Export and upload audited assets to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_PRIVACY_POLICY: ${{ secrets.CANVYARD_RELEASE_PRIVACY_POLICY }}
+        run: |
+          if [ -n "$RELEASE_PRIVACY_POLICY" ]; then
+            export CANVYARD_RELEASE_PRIVACY_POLICY="$RELEASE_PRIVACY_POLICY"
+          fi
+          node scripts/check-repository.mjs
+          node scripts/version.mjs --check "$GITHUB_REF_NAME"
+          node scripts/export-source.mjs --out "$RUNNER_TEMP/Canvyard-source.tar.gz"
+          node scripts/inspect-release.mjs "$RUNNER_TEMP/Canvyard-source.tar.gz"
+          node scripts/release-manifest.mjs "$RUNNER_TEMP/Canvyard-source.tar.gz"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes --title "$GITHUB_REF_NAME" "$RUNNER_TEMP/Canvyard-source.tar.gz" "$RUNNER_TEMP/canvyard-release.json" "$RUNNER_TEMP/SHA256SUMS"

@@ -74,6 +74,7 @@ export interface SessionManagerDeps {
   widgets: WidgetService
   widgetApiOrigin?: string
   subagents: SubagentService
+  maintenance?: () => boolean
 }
 
 export interface OpenSessionInput {
@@ -125,7 +126,7 @@ export class SessionManager {
   }
 
   private watchPrimary(sessionId: string, delay = 0): void {
-    if (this.closed) return
+    if (this.closed || this.deps.maintenance?.()) return
     let watch = this.primaryWatches.get(sessionId)
     if (!watch) {
       watch = { timer: null, pending: null, force: true, checkAfterPending: false }
@@ -149,7 +150,7 @@ export class SessionManager {
     if (watch.timer) { clearTimeout(watch.timer); watch.timer = null }
     const currentWatch = watch
     let nextCheck = 60_000
-    const valid = () => !this.closed && this.primaryWatches.get(sessionId) === currentWatch
+    const valid = () => !this.closed && !this.deps.maintenance?.() && this.primaryWatches.get(sessionId) === currentWatch
     currentWatch.pending = Promise.resolve().then(async () => {
       if (!valid()) return false
       const session = this.deps.sessions.get(sessionId)
@@ -226,6 +227,21 @@ export class SessionManager {
         throw conflict(`Stop the workspace’s running agents before ${action}.`)
       }
     }
+  }
+
+  assertUpdateAllowed(): void {
+    if (this.turns.size || this.stopping.size || this.failedStops.size || [...this.primaryWatches.values()].some(watch => watch.pending)) throw conflict('An agent operation is in progress.')
+    for (const workspace of this.deps.workspaces.list()) for (const session of this.deps.sessions.listByWorkspace(workspace.id, 'active')) {
+      if (this.sessionBusy(session) || this.prompts.waiting(session.id)) throw conflict('An agent is busy or waiting for a response.')
+    }
+  }
+
+  resumeAfterMaintenance(): void {
+    for (const session of this.deps.sessions.listUsingFallback()) this.watchPrimary(session.id)
+  }
+
+  private assertWorkAdmitted(): void {
+    if (this.closed || this.deps.maintenance?.()) throw conflict('Canvyard is in update maintenance. Try again shortly.')
   }
 
   /** Detach idle runtimes before their durable workspace/session rows are removed. */
@@ -361,6 +377,7 @@ export class SessionManager {
 
   /** Switch only after the previous run and its CLI teardown have finished. */
   async openConversation(input: OpenSessionInput) {
+    this.assertWorkAdmitted()
     const previous = this.deps.sessions.findActiveByBox(input.workspaceId, input.boxId)
     const changing = input.newConversation || (input.sessionId && input.sessionId !== previous?.id)
     if (!changing) return this.open(input)
@@ -392,6 +409,7 @@ export class SessionManager {
   }
 
   open(input: OpenSessionInput): { session: AgentSession; conversations: AgentSession[]; messages: ChatMessage[]; status: AgentStatus; activity: AgentActivity; streamingText: string } {
+    this.assertWorkAdmitted()
     const { sessions } = this.deps
     this.deps.workspaces.require(input.workspaceId)
     const record = this.deps.canvas.getRecord(input.workspaceId, input.boxId)
@@ -475,6 +493,7 @@ export class SessionManager {
   }
 
   send(sessionId: string, text: string, delivery?: AgentDelivery): ChatMessage {
+    this.assertWorkAdmitted()
     let session = this.requireActive(sessionId)
     this.guardObserved(session)
     if (!session.selected) throw conflict('Select this conversation before sending a message.')
@@ -606,6 +625,7 @@ export class SessionManager {
   }
 
   usePrimary(sessionId: string): void {
+    this.assertWorkAdmitted()
     const session = this.requireActive(sessionId)
     if (!session.selected) throw conflict('Select this conversation before changing its agent.')
     this.guardObserved(session)
@@ -886,6 +906,27 @@ export class SessionManager {
     this.activities.delete(sessionId)
     this.deps.sessions.delete(sessionId)
     this.deps.bus.publish({ type: 'session.deleted', sessionId, workspaceId: session.workspaceId })
+  }
+
+  /** Delete the selected conversation while retaining its agent and a usable chat. */
+  async deleteConversation(workspaceId: string, boxId: string, sessionId: string) {
+    const session = this.requireActive(sessionId)
+    if (session.workspaceId !== workspaceId || session.boxId !== boxId) throw notFound('Conversation')
+    if (!session.selected) throw conflict('Select this conversation before deleting it.')
+    const remaining = this.deps.sessions.listByBox(workspaceId, boxId).filter(item => item.id !== sessionId)
+    const replacement = remaining.at(-1)
+    // Reuse switching's work/delegation guards and failure-safe CLI teardown.
+    const opened = await this.openConversation({ workspaceId, boxId, title: session.title, color: session.color,
+      ...(replacement ? { sessionId: replacement.id } : { newConversation: true }) })
+    this.deps.sessions.delete(sessionId)
+    this.statuses.delete(sessionId)
+    this.activities.delete(sessionId)
+    this.streams.delete(sessionId)
+    this.rawStreams.delete(sessionId)
+    const snapshot = this.conversationSnapshot(opened.session)
+    this.deps.bus.publish({ type: 'session.deleted', sessionId, workspaceId })
+    this.deps.bus.publish({ type: 'session.opened', ...snapshot })
+    return snapshot
   }
 
   renameConversation(sessionId: string, title: string): { session: AgentSession } {

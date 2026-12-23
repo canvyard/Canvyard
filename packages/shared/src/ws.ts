@@ -49,6 +49,7 @@ export type ServerMsg =
   | { type: 'roles.updated' }
   | { type: 'collaboration.updated'; workspaceId: string }
   | { type: 'hello'; version: string }
+  | { type: 'daemon.maintenance'; active: boolean }
   | { type: 'project.chat.updated'; workspaceId: string }
   | { type: 'workspace.updated'; workspace: Workspace }
   | { type: 'workspace.deleted'; workspaceId: string }

@@ -109,6 +109,7 @@ Saved canvases, widgets, preferences and clipboard contents retain their existin
 - [Widgets and dashboards](docs/widgets.md) and [desktop notifications](docs/desktop-notifications.md).
 - [Optional Hermes integration](docs/hermes-bridge.md), including orchestration from a Discord-connected Hermes.
 - [Generic VPS deployment](docs/vps-deployment.md) using private access.
+- [GitHub releases and UI updates](docs/releases-and-updates.md), including optional managed Linux updates.
 
 For a single production process, run `pnpm build`, set `CANVYARD_WEB_DIR` to the absolute `apps/web/dist` directory and start the daemon. Set `CANVYARD_WEB_ORIGIN` to that daemon's loopback origin for screenshot capture. The deployment guide provides a complete service template.
 

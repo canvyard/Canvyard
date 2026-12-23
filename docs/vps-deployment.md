@@ -83,3 +83,5 @@ Open `https://YOUR-VPS.YOUR-TAILNET.ts.net:8443/dashboard` with Tailscale connec
 On the VPS, verify `/api/health`, `/api/bridge/discovery`, `/`, and a `/w/<slug>` page. Confirm the daemon listens only on `127.0.0.1:4317`, inspect `systemctl --user status canvyard.service`, and validate the installed Hermes plugin. Use the isolated `scripts/verify-hermes-bridge.mjs` fixture to verify actual browser screenshots and dispatch/result correlation without making model requests or sending Discord messages.
 
 For an update, build a new release, wait for agents and approval prompts to become idle, take a consistent database backup, update the `current` symlink, and restart only `canvyard.service`. Database migrations run at startup; restoring an older binary can also require restoring its matching database backup. Leave Hermes's service running unless its plugin loader explicitly requires a restart.
+
+Managed Linux installations can opt into [updates from the UI](releases-and-updates.md) after the initial manual installation of a release containing the updater. Development checkouts keep installation disabled.

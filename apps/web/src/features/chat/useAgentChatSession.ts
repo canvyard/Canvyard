@@ -53,5 +53,16 @@ export function useAgentChatSession(workspaceId: string, box: AgentCardShape, fl
     setState(previous => updateAgentChatSession(previous, { type: 'session.renamed', session }, workspaceId, box.id))
   }
 
-  return { ...state, selectConversation: (sessionId: string) => changeConversation(sessionId), newConversation: () => changeConversation(), renameConversation }
+  const deleteConversation = async (sessionId: string) => {
+    setState(previous => ({ ...previous, loading: true, error: null }))
+    try {
+      await flush()
+      const snapshot = await api.deleteConversation(workspaceId, box.id, sessionId)
+      setState(previous => updateAgentChatSession(previous, { type: 'session.opened', ...snapshot }, workspaceId, box.id))
+    } finally {
+      setState(previous => ({ ...previous, loading: false }))
+    }
+  }
+
+  return { ...state, selectConversation: (sessionId: string) => changeConversation(sessionId), newConversation: () => changeConversation(), renameConversation, deleteConversation }
 }

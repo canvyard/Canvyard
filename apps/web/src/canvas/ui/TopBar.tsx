@@ -25,6 +25,7 @@ import { NotificationSettings } from '../../features/notifications/NotificationS
 import type { DesktopNotificationSettings } from '../../features/notifications/useDesktopNotifications'
 import { useEditingLock } from '../../state/useEditingLock'
 import { EditingLockButton } from '../../ui/EditingLockButton'
+import { VersionControl } from '../../features/updates/UpdateProvider'
 
 const BG_SWATCHES = [
   { label: 'Paper', color: '#f8f9fa' },
@@ -220,6 +221,7 @@ export function TopBar({
 
       </div>
       {/* Sync & WebSocket status indicator */}
+      <VersionControl />
       <div
         data-testid="sync-status"
         role="status"

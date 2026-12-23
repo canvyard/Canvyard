@@ -15,9 +15,11 @@ import type { WidgetService } from './services/WidgetService'
 import type { WidgetRefreshService } from './services/WidgetRefreshService'
 import type { WidgetActionService } from './services/WidgetActionService'
 import type { SubagentService } from './services/SubagentService'
+import type { MaintenanceGate } from './updates/maintenance'
 
 /** Everything route and gateway handlers need, wired once at startup. */
 export interface AppContext {
+  maintenance: MaintenanceGate
   roles: RolePresetService
   tasks: TaskBoardService
   config: DaemonConfig

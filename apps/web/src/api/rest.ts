@@ -1,4 +1,5 @@
 import { DEFAULT_DASHBOARD_ID, type NamedDashboard, type DashboardsResponse, type WidgetDashboardsResponse } from '@canvyard/shared'
+import type { UpdateStatus, UpdateJob } from '@canvyard/shared'
 import type { CollaborationState, RolePreset, RolePresetInput, ProjectTask, CreateProjectTask, UpdateProjectTask } from '@canvyard/shared'
 import type { ProjectChatHistory, ProjectChatEntry, ProjectChatSend } from '@canvyard/shared'
 import type {
@@ -87,6 +88,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  updates: () => request<UpdateStatus>('/api/updates', {cache: 'no-store', signal: AbortSignal.timeout(7000)}),
+  checkUpdates: () => request<UpdateStatus>('/api/updates/check', {method: 'POST', headers: {'X-Canvyard-Update': '1'}, body: '{}', signal: AbortSignal.timeout(70_000)}),
+  installUpdate: (version: string, requestId: string) => request<{job: UpdateJob}>('/api/updates', {method: 'POST', headers: {'X-Canvyard-Update': '1'}, body: JSON.stringify({version, requestId}), signal: AbortSignal.timeout(20_000)}),
+  activateUpdate: (id: string) => request<{job: UpdateJob}>(`/api/updates/${encodeURIComponent(id)}/activate`, {method: 'POST', headers: {'X-Canvyard-Update': '1'}, body: '{}', signal: AbortSignal.timeout(20_000)}),
+  cancelUpdate: (id: string) => request<{job: UpdateJob}>(`/api/updates/${encodeURIComponent(id)}/cancel`, {method: 'POST', headers: {'X-Canvyard-Update': '1'}, body: '{}', signal: AbortSignal.timeout(20_000)}),
   listProjectFiles: (id: string, directory: string) => request<ProjectFilesResponse>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(directory)}`),
   projectFileUrl: (id: string, path: string, preview = false) => `/api/workspaces/${encodeURIComponent(id)}/files/content?path=${encodeURIComponent(path)}${preview ? '&preview=1' : ''}`,
   uploadProjectFile: (id: string, path: string, file: File) => request<{ path: string }>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }),
@@ -227,6 +233,12 @@ export const api = {
     request<{ session: AgentSession }>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
       method: 'PATCH', body: JSON.stringify({ conversationTitle }),
     }),
+
+  deleteConversation: (workspaceId: string, boxId: string, sessionId: string) =>
+    request<SessionHistoryResponse & { conversations: AgentSession[] }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/boxes/${encodeURIComponent(boxId)}/conversations/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+    ),
 
   settleSession: (sessionId: string) =>
     request<SettleResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/settle`, {

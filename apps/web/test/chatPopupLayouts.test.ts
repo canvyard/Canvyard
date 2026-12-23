@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadChatPopupLayouts, saveChatPopupLayout } from '../src/features/chat/chatPopupLayouts.ts'
-import { constrainChatPopup } from '../src/features/chat/agentChatPlacement.ts'
+import { loadChatPopupLayouts, loadLegacyChatPopupLayouts, saveChatPopupLayout } from '../src/features/chat/chatPopupLayouts.ts'
+import { chatPopupFromScreen, chatPopupToScreen } from '../src/features/chat/agentChatPlacement.ts'
 
 function memoryStorage() {
   const data = new Map<string, string>()
@@ -35,10 +35,10 @@ describe('persistent local chat layouts', () => {
   it('ignores malformed saved data and salvages valid agent layouts', () => {
     const storage = memoryStorage()
     for (const raw of ['invalid json', 'null', '[]', '42']) {
-      storage.setItem('agent-chat-layouts:v1:project', raw)
+      storage.setItem('agent-chat-layouts:v2:project', raw)
       assert.deepEqual(loadChatPopupLayouts('project', storage), {})
     }
-    storage.setItem('agent-chat-layouts:v1:project', JSON.stringify({
+    storage.setItem('agent-chat-layouts:v2:project', JSON.stringify({
       good: { ...planner, ignoredProperty: 'unused' },
       missing: { left: 12 },
       negative: { ...planner, width: -1 },
@@ -49,11 +49,25 @@ describe('persistent local chat layouts', () => {
     assert.deepEqual(loadChatPopupLayouts('project', storage), { good: planner })
   })
 
-  it('keeps preferred dimensions saved while fitting a restored popup to a smaller window', () => {
+  it('migrates screen layouts separately from canvas offsets without losing other agents', () => {
+    const storage = memoryStorage()
+    storage.setItem('agent-chat-layouts:v1:project', JSON.stringify({ planner, reviewer }))
+    assert.deepEqual(loadChatPopupLayouts('project', storage), {})
+    const legacy = loadLegacyChatPopupLayouts('project', storage)
+    const anchor = { left: 40, top: 20, zoom: .5 }
+    saveChatPopupLayout('project', 'planner', chatPopupFromScreen(legacy['planner']!, anchor), storage)
+    const restored = loadChatPopupLayouts('project', storage)['planner']!
+    assert.deepEqual(chatPopupToScreen(restored, anchor), planner)
+    assert.deepEqual(chatPopupToScreen(restored, { ...anchor, zoom: .25 }), { left: 90, top: 40, width: 260, height: 305 })
+    assert.deepEqual(loadLegacyChatPopupLayouts('project', storage)['reviewer'], reviewer)
+    assert.equal(loadChatPopupLayouts('project', storage)['reviewer'], undefined)
+  })
+
+  it('restores canvas offsets and dimensions at a different zoom', () => {
     const storage = memoryStorage()
     saveChatPopupLayout('project', 'shape:planner', planner, storage)
     const restored = loadChatPopupLayouts('project', storage)['shape:planner']!
-    assert.deepEqual(constrainChatPopup(restored, { w: 360, h: 480 }), { left: 12, top: 12, width: 336, height: 456 })
+    assert.deepEqual(chatPopupToScreen(restored, { left: 10, top: 20, zoom: .5 }), { left: 80, top: 50, width: 260, height: 305 })
     assert.deepEqual(loadChatPopupLayouts('project', storage)['shape:planner'], planner)
   })
 

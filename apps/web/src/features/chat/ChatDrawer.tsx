@@ -44,6 +44,7 @@ export interface ChatDrawerProps {
   onSelectConversation: (sessionId: string) => Promise<void>
   onNewConversation: () => Promise<void>
   onRenameConversation: (sessionId: string, title: string) => Promise<void>
+  onDeleteConversation: (sessionId: string) => Promise<void>
   messages: ChatMessage[]
   loading: boolean
   settling: boolean
@@ -82,6 +83,7 @@ export function ChatDrawer({
   onSelectConversation,
   onNewConversation,
   onRenameConversation,
+  onDeleteConversation,
   messages,
   loading,
   settling,
@@ -248,7 +250,8 @@ export function ChatDrawer({
 
         {!observed && !session?.isSubagent && <ConversationPicker key={session?.id ?? ''} session={session} conversations={conversations}
           disabled={loading || settling || sending || stopping || status === 'working'} renameDisabled={loading || settling}
-          onSelect={onSelectConversation} onNew={onNewConversation} onRename={onRenameConversation} />}
+          deleteDisabled={editingLocked || loading || settling || sending || stopping || status === 'working'}
+          onSelect={onSelectConversation} onNew={onNewConversation} onRename={onRenameConversation} onDelete={onDeleteConversation} />}
 
         {!observed && <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
           <span className="shrink-0 text-[11px] text-slate-500">Agent</span>

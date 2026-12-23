@@ -1,16 +1,16 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentChatPlacement, constrainChatPopup, resizeChatPopup } from '../src/features/chat/agentChatPlacement.ts'
+import { agentChatPlacement, chatPopupFromScreen, chatPopupToScreen, constrainChatPopup, resizeChatPopup } from '../src/features/chat/agentChatPlacement.ts'
 
 describe('local agent chat placement', () => {
-  it('opens beside the agent at a readable size, independent of canvas zoom', () => {
+  it('opens beside the agent at the same scale as the canvas', () => {
     const layout = agentChatPlacement({ x: 120, y: 80, w: 320, h: 260 }, { w: 1200, h: 800 })
     assert.deepEqual(layout, { left: 456, top: 80, width: 420, height: 600, side: 'right' })
-    const zoomed = agentChatPlacement({ x: 140, y: 100, w: 160, h: 130 }, { w: 1200, h: 800 })
-    assert.equal(zoomed.left, 316)
+    const zoomed = agentChatPlacement({ x: 140, y: 100, w: 160, h: 130 }, { w: 1200, h: 800 }, .5)
+    assert.equal(zoomed.left, 308)
     assert.equal(zoomed.top, 100)
-    assert.equal(zoomed.width, layout.width)
-    assert.equal(zoomed.height, layout.height)
+    assert.equal(zoomed.width, layout.width / 2)
+    assert.equal(zoomed.height, layout.height / 2)
   })
 
   it('flips to the left when the agent is close to the right edge', () => {
@@ -33,6 +33,34 @@ describe('local agent chat placement', () => {
     assert.equal(layout.height, 456)
     assert.equal(layout.left, 12)
     assert.equal(layout.top, 12)
+  })
+})
+
+describe('chat canvas coordinates', () => {
+  const layout = { left: 336, top: 0, width: 420, height: 600 }
+
+  it('follows zoom, pan and agent movement without clamping to the screen', () => {
+    assert.deepEqual(chatPopupToScreen(layout, { left: 100, top: 80, zoom: 1 }), { left: 436, top: 80, width: 420, height: 600 })
+    assert.deepEqual(chatPopupToScreen(layout, { left: 50, top: 40, zoom: .5 }), { left: 218, top: 40, width: 210, height: 300 })
+    assert.deepEqual(chatPopupToScreen(layout, { left: -500, top: -200, zoom: .5 }), { left: -332, top: -200, width: 210, height: 300 })
+  })
+
+  it('converts drag and resize results back to canvas units at any zoom', () => {
+    for (const zoom of [.25, .5, 1, 2]) {
+      const anchor = { left: 30, top: 50, zoom }
+      const screen = chatPopupToScreen(layout, anchor)
+      assert.deepEqual(chatPopupFromScreen(screen, anchor), layout)
+      const changed = chatPopupFromScreen({ ...screen, left: screen.left + 20, width: screen.width + 40 }, anchor)
+      assert.equal(changed.left, layout.left + 20 / zoom)
+      assert.equal(changed.width, layout.width + 40 / zoom)
+    }
+  })
+
+  it('keeps resize minimums in canvas units when zoomed out', () => {
+    const anchor = { left: 100, top: 80, zoom: .5 }
+    const screen = chatPopupToScreen(layout, anchor)
+    const resized = resizeChatPopup(screen, 'se', -1000, -1000, { w: 1200, h: 800 }, anchor.zoom)
+    assert.deepEqual(chatPopupFromScreen(resized, anchor), { ...layout, width: 320, height: 400 })
   })
 })
 

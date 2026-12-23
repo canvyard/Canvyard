@@ -13,7 +13,7 @@ import { readProjectEnv } from '../fs/projectEnv'
 import { conflict, HttpError, notFound } from '../errors'
 import { parseWith } from '../validation'
 
-export interface WidgetActionOptions { timeoutMs?: number; maxOutputBytes?: number; maxConcurrent?: number }
+export interface WidgetActionOptions { timeoutMs?: number; maxOutputBytes?: number; maxConcurrent?: number; maintenance?: () => boolean }
 interface Receipt { request_id: string; name: string; input_hash: string; status: WidgetActionResult['status']; data_json: string | null; error: string | null }
 interface Run { controller: AbortController; promise: Promise<WidgetActionResult>; workspaceId: string; widgetId: string }
 const resultOf = (row: Receipt): WidgetActionResult => ({ requestId: row.request_id, name: row.name, status: row.status, data: row.data_json === null ? null : JSON.parse(row.data_json), error: row.error })
@@ -45,7 +45,7 @@ export class WidgetActionService {
   }
 
   private requireRunnable(workspaceId: string, id: string): string {
-    if (this.closed) throw conflict('The widget action runner is stopping.')
+    if (this.closed || this.options.maintenance?.()) throw conflict('The widget action runner is paused or stopping.')
     const widget = this.widgets.get(workspaceId, id)
     const card = this.canvas.getRecord(workspaceId, widget.boxId)
     if (widget.status !== 'published' || card?.['type'] !== 'widget-box' || (card['props'] as Record<string, unknown>)?.['widgetId'] !== id) throw conflict('Only published widgets present on the canvas can run actions.')

@@ -1,7 +1,7 @@
 {
   "name": "canvyard",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "engines": {
@@ -19,7 +19,10 @@
     "release:check": "node scripts/check-release.mjs",
     "release:source": "node scripts/export-source.mjs",
     "test:release": "node --test scripts/*.test.mjs",
-    "repo:check": "node scripts/check-repository.mjs"
+    "repo:check": "node scripts/check-repository.mjs",
+    "version:set": "node scripts/version.mjs",
+    "updates:setup": "node --import ./apps/daemon/node_modules/tsx/dist/loader.mjs apps/daemon/src/updates/setup.ts",
+    "updates:recover": "node --import ./apps/daemon/node_modules/tsx/dist/loader.mjs apps/daemon/src/updates/worker.ts --recover"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",

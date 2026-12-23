@@ -4,6 +4,7 @@ import { ClientMsgSchema, type ClientMsg, type ServerMsg } from '@canvyard/share
 import type { AppContext } from '../context'
 import { DAEMON_VERSION } from '../config'
 import { HttpError } from '../errors'
+import { randomUUID } from 'node:crypto'
 
 function send(socket: WebSocket, msg: ServerMsg): void {
   if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg))
@@ -67,7 +68,9 @@ export function registerGateway(app: FastifyInstance, ctx: AppContext): void {
         return
       }
       try {
-        await handle(socket, result.data)
+        const operation = `ws:${randomUUID()}`
+        ctx.maintenance.admit(operation)
+        try {await handle(socket, result.data)} finally {ctx.maintenance.release(operation)}
       } catch (err) {
         const message = err instanceof HttpError ? err.message : 'Internal error'
         if (!(err instanceof HttpError)) app.log.error(err)

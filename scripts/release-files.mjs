@@ -9,13 +9,13 @@ export const manifests = ['package.json', 'apps/daemon/package.json', 'apps/web/
 
 const roots = [
   ...requiredDocuments, ...manifests, '.gitattributes', '.gitignore', '.node-version', '.nvmrc',
-  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json', '.github/workflows/ci.yml',
+  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.base.json', '.github/workflows/ci.yml', '.github/workflows/release.yml',
   '.githooks/pre-commit',
   'apps/daemon/src', 'apps/daemon/tsconfig.json', 'apps/web/src', 'apps/web/test',
   'apps/web/index.html', 'apps/web/tsconfig.json', 'apps/web/vite.config.ts',
   'apps/web/tailwind.config.cjs', 'apps/web/tailwind-colors.cjs', 'apps/web/postcss.config.cjs',
   'packages/shared/src', 'packages/shared/tsconfig.json', 'scripts',
-  'integrations/hermes', 'docs/hermes-bridge.md', 'docs/vps-deployment.md',
+  'integrations/hermes', 'docs/hermes-bridge.md', 'docs/vps-deployment.md', 'docs/releases-and-updates.md',
   'docs/agent-activity.md', 'docs/agent-communication.md', 'docs/agent-prompts.md',
   'docs/agent-soul.md', 'docs/chat-commands.md', 'docs/desktop-notifications.md', 'docs/project-chat.md',
   'docs/roles-and-tasks.md', 'docs/subagents.md', 'docs/widgets.md', 'docs/brand/README.md',

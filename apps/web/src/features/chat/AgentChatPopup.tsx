@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useValue, type Editor, type TLShapeId } from '../../canvas/engine/index.ts'
-import { agentChatPlacement, constrainChatPopup, resizeChatPopup, type ChatPopupRect, type ChatResizeEdge } from './agentChatPlacement'
-import { loadChatPopupLayouts, saveChatPopupLayout } from './chatPopupLayouts'
+import { agentChatPlacement, chatPopupFromScreen, chatPopupToScreen, constrainChatPopup, resizeChatPopup, type ChatPopupRect, type ChatResizeEdge } from './agentChatPlacement'
+import { loadChatPopupLayouts, loadLegacyChatPopupLayouts, saveChatPopupLayout } from './chatPopupLayouts'
 
 const RESIZE_HANDLES: { edge: ChatResizeEdge; className: string }[] = [
   { edge: 'n', className: 'inset-x-3 -top-1 h-2 cursor-ns-resize' },
@@ -27,6 +27,7 @@ export function AgentChatPopup({ workspaceId, editor, boxId, children, zIndex, o
   workspaceId: string; editor: Editor | null; boxId: string | null; children: ReactNode; zIndex: number; onActivate: () => void
 }) {
   const [layouts, setLayouts] = useState(() => loadChatPopupLayouts(workspaceId))
+  const [legacyLayouts] = useState(() => loadLegacyChatPopupLayouts(workspaceId))
   const latestLayouts = useRef(layouts)
   const gesture = useRef<Gesture | null>(null)
   useEffect(() => {
@@ -46,22 +47,38 @@ export function AgentChatPopup({ workspaceId, editor, boxId, children, zIndex, o
     const bounds = editor.getShapePageBounds(shape)
     if (!bounds) return null
     const viewport = editor.getViewportScreenBounds()
+    if (!viewport.w || !viewport.h) return null
     const start = editor.pageToScreen({ x: bounds.minX, y: bounds.minY })
     const end = editor.pageToScreen({ x: bounds.maxX, y: bounds.maxY })
+    const zoom = editor.getZoomLevel()
     return {
-      placement: agentChatPlacement({ x: start.x - viewport.x, y: start.y - viewport.y, w: end.x - start.x, h: end.y - start.y }, viewport),
+      origin: { left: start.x - viewport.x, top: start.y - viewport.y, zoom },
+      placement: agentChatPlacement({ x: start.x - viewport.x, y: start.y - viewport.y, w: end.x - start.x, h: end.y - start.y }, viewport, zoom),
       viewport: { w: viewport.w, h: viewport.h },
     }
   }, [editor, boxId])
 
-  if (!anchor || !boxId) return null
-  const { placement, viewport } = anchor
-  const { side, ...defaultRect } = placement
-  const rect = layouts[boxId] ? constrainChatPopup(layouts[boxId], viewport) : defaultRect
-  const save = (next: ChatPopupRect, persist = false) => {
-    latestLayouts.current = { ...latestLayouts.current, [boxId]: next }
+  const initialLayout = anchor && boxId ? chatPopupFromScreen(
+    legacyLayouts[boxId] ? constrainChatPopup(legacyLayouts[boxId], anchor.viewport) : anchor.placement,
+    anchor.origin,
+  ) : null
+  useLayoutEffect(() => {
+    if (!boxId || !initialLayout || latestLayouts.current[boxId]) return
+    // Keep the initial canvas offset stable when the camera or the agent moves.
+    latestLayouts.current = { ...latestLayouts.current, [boxId]: initialLayout }
     setLayouts(latestLayouts.current)
-    if (persist) saveChatPopupLayout(workspaceId, boxId, next)
+    if (legacyLayouts[boxId]) saveChatPopupLayout(workspaceId, boxId, initialLayout)
+  }, [boxId, initialLayout, legacyLayouts, workspaceId])
+
+  if (!anchor || !boxId) return null
+  const { placement: { side }, viewport, origin } = anchor
+  const layout = layouts[boxId] ?? initialLayout!
+  const rect = chatPopupToScreen(layout, origin)
+  const save = (next: ChatPopupRect, persist = false) => {
+    const canvasRect = chatPopupFromScreen(next, origin)
+    latestLayouts.current = { ...latestLayouts.current, [boxId]: canvasRect }
+    setLayouts(latestLayouts.current)
+    if (persist) saveChatPopupLayout(workspaceId, boxId, canvasRect)
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -83,20 +100,20 @@ export function AgentChatPopup({ workspaceId, editor, boxId, children, zIndex, o
     if (!active || active.pointerId !== event.pointerId || active.boxId !== boxId) return
     const dx = event.clientX - active.x, dy = event.clientY - active.y
     save(active.mode === 'move'
-      ? constrainChatPopup({ ...active.rect, left: active.rect.left + dx, top: active.rect.top + dy }, viewport)
-      : resizeChatPopup(active.rect, active.mode, dx, dy, viewport))
+      ? constrainChatPopup({ ...active.rect, left: active.rect.left + dx, top: active.rect.top + dy }, viewport, origin.zoom)
+      : resizeChatPopup(active.rect, active.mode, dx, dy, viewport, origin.zoom))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target as HTMLElement).hasAttribute('data-chat-move-control')) return
-    const step = event.shiftKey ? 50 : 10
+    const step = (event.shiftKey ? 50 : 10) * origin.zoom
     const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key]
     if (!delta) return
     event.preventDefault()
     event.stopPropagation()
     save(event.altKey
-      ? resizeChatPopup(rect, 'se', delta[0]!, delta[1]!, viewport)
-      : constrainChatPopup({ ...rect, left: rect.left + delta[0]!, top: rect.top + delta[1]! }, viewport), true)
+      ? resizeChatPopup(rect, 'se', delta[0]!, delta[1]!, viewport, origin.zoom)
+      : constrainChatPopup({ ...rect, left: rect.left + delta[0]!, top: rect.top + delta[1]! }, viewport, origin.zoom), true)
   }
 
   const endGesture = (event: PointerEvent<HTMLDivElement>) => {
@@ -107,13 +124,18 @@ export function AgentChatPopup({ workspaceId, editor, boxId, children, zIndex, o
     gesture.current = null
   }
 
-  return <div data-testid="agent-chat-popup" data-box-id={boxId} data-side={side} style={{ ...rect, zIndex }} className="pointer-events-auto absolute"
+  return <div data-testid="agent-chat-popup" data-box-id={boxId} data-side={side}
+    style={{ left: rect.left, top: rect.top, width: layout.width, height: layout.height, transform: `scale(${origin.zoom})`, transformOrigin: 'top left', zIndex }}
+    className="group/chat pointer-events-auto absolute"
     onPointerDownCapture={onActivate} onFocusCapture={onActivate}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove}
     onPointerUp={endGesture} onPointerCancel={endGesture}
     onLostPointerCapture={endGesture} onKeyDown={onKeyDown}>
     {children}
     {RESIZE_HANDLES.map(({ edge, className }) => <div key={edge} data-chat-resize={edge} data-testid={`chat-resize-${edge}`} aria-hidden="true" className={`absolute z-10 touch-none ${className}`} />)}
-    <span aria-hidden="true" className="pointer-events-none absolute bottom-1 right-1 h-2 w-2 rounded-br border-b-2 border-r-2 border-slate-400" />
+    <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+      className="pointer-events-none absolute bottom-1.5 right-1.5 h-3 w-3 text-slate-300 group-hover/chat:text-slate-500">
+      <path d="M4 10 10 4M8 10 10 8" />
+    </svg>
   </div>
 }

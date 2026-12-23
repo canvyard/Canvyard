@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { DAEMON_PORT } from '@canvyard/shared'
 
@@ -40,4 +41,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, homeDir = os.ho
   }
 }
 
-export const DAEMON_VERSION = '0.1.0'
+export const APPLICATION_PACKAGE = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as {version: string; packageManager: string}
+export const DAEMON_VERSION = APPLICATION_PACKAGE.version
+export const BUILD_COMMIT: string | null = (() => {
+  try {return (JSON.parse(readFileSync(new URL('../../../release.json', import.meta.url), 'utf8')) as {commit: string}).commit} catch { /* Source checkout. */ }
+  if (!existsSync(new URL('../../../.git', import.meta.url))) return null
+  try {return execFileSync('git', ['rev-parse', 'HEAD'], {cwd: new URL('../../../', import.meta.url), stdio: 'pipe', timeout: 2000}).toString().trim()} catch {return null}
+})()

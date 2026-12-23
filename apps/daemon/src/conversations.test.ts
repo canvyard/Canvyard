@@ -18,6 +18,9 @@ describe('multiple conversations in one AgentBox', () => {
     return { provider: ctx.session.cliProvider, send() {}, stop: async () => { await stopRuntime(); return { resumeId: `native:${ctx.session.id}` } } }
   } } }
   const input = () => ({ workspaceId, boxId: 'shape:agent', title: 'Developer', color: 'violet' })
+  const remove = (sessionId: string, project = workspaceId, boxId = input().boxId) => app.app.inject({
+    method: 'DELETE', url: `/api/workspaces/${project}/boxes/${boxId}/conversations/${sessionId}`,
+  })
   beforeEach(async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'canvyard-conversations-'))
     launches.length = 0; sinks.clear(); stopRuntime = async () => {}
@@ -118,6 +121,104 @@ describe('multiple conversations in one AgentBox', () => {
     await app.ctx.sessions.settle(first.id)
     const last = await app.ctx.sessions.settle(second.session.id)
     assert.ok(last.removedRecordIds.includes(input().boxId))
+  })
+
+  it('deletes the selected conversation and opens another history without archiving or removing the agent', async () => {
+    const first = app.ctx.sessions.open(input()).session
+    app.ctx.sessions.send(first.id, 'Keep this history'); sinks.get(first.id)!.status('idle')
+    const second = (await app.ctx.sessions.openConversation({ ...input(), newConversation: true })).session
+    app.ctx.sessions.send(second.id, 'Delete this history'); sinks.get(second.id)!.status('idle')
+    const canvas = app.ctx.canvas.getRecord(workspaceId, input().boxId)
+    const events: string[] = []
+    app.ctx.bus.subscribe(event => events.push(event.type))
+    const response = await remove(second.id)
+    assert.equal(response.statusCode, 200)
+    const result = response.json()
+    assert.equal(result.session.id, first.id)
+    assert.deepEqual(result.conversations.map((session: { id: string }) => session.id), [first.id])
+    assert.deepEqual(result.messages.map((message: { content: string }) => message.content), ['Keep this history'])
+    assert.equal(app.ctx.sessionRepo.get(second.id), null)
+    assert.deepEqual(app.ctx.sessionRepo.listMessages(second.id), [])
+    assert.deepEqual(app.ctx.sessionRepo.listByWorkspace(workspaceId, 'settled'), [])
+    assert.deepEqual(app.ctx.canvas.getRecord(workspaceId, input().boxId), canvas)
+    assert.deepEqual(events, ['session.deleted', 'session.opened'])
+    assert.equal(launches.length, 2, 'deletion never starts a CLI turn')
+    sinks.get(second.id)!.message('Late deleted output'); sinks.get(second.id)!.status('working')
+    assert.deepEqual(app.ctx.sessions.history(first.id).messages.map(message => message.content), ['Keep this history'])
+    assert.equal(app.ctx.sessions.states(workspaceId)[0]!.status, 'idle')
+  })
+
+  it('replaces the last deleted conversation with a fresh empty one and retains that selection after restart', async () => {
+    const first = app.ctx.sessions.open(input()).session
+    app.ctx.sessions.send(first.id, 'Old topic'); sinks.get(first.id)!.status('idle')
+    const response = await remove(first.id)
+    assert.equal(response.statusCode, 200)
+    const result = response.json()
+    assert.notEqual(result.session.id, first.id)
+    assert.deepEqual(result.messages, [])
+    assert.equal(result.conversations.length, 1)
+    assert.equal(result.session.conversationTitle, '')
+    assert.equal(app.ctx.sessionRepo.getResumeId(result.session.id), null)
+    assert.ok(app.ctx.canvas.getRecord(workspaceId, input().boxId))
+    assert.equal(launches.length, 1)
+    await app.app.close()
+    app = await createApp(loadConfig({ CANVYARD_HOME: home }), options)
+    assert.equal(app.ctx.sessions.open(input()).session.id, result.session.id)
+    assert.equal(app.ctx.sessionRepo.get(first.id), null)
+  })
+
+  it('rejects deleting a working conversation or one outside the selected box and project', async () => {
+    const first = app.ctx.sessions.open(input()).session
+    const second = (await app.ctx.sessions.openConversation({ ...input(), newConversation: true })).session
+    assert.equal((await remove(first.id)).statusCode, 409)
+    assert.equal((await remove(second.id, workspaceId, 'shape:other')).statusCode, 404)
+    assert.equal((await remove(second.id, app.ctx.workspaces.create('Other project').id)).statusCode, 404)
+    assert.equal((await remove('missing')).statusCode, 404)
+    app.ctx.sessions.send(second.id, 'Work')
+    assert.equal((await remove(second.id)).statusCode, 409)
+    assert.equal(app.ctx.sessions.open(input()).session.id, second.id)
+    assert.equal(app.ctx.sessionRepo.listMessages(second.id).length, 1)
+    assert.equal(app.ctx.sessionRepo.listByBox(workspaceId, input().boxId).length, 2)
+  })
+
+  it('retains the transcript and selection when deleting cannot stop its CLI', async () => {
+    const first = app.ctx.sessions.open(input()).session
+    app.ctx.sessions.send(first.id, 'Keep until shutdown succeeds'); sinks.get(first.id)!.status('idle')
+    stopRuntime = async () => { throw new Error('CLI shutdown failed') }
+    await assert.rejects(app.ctx.sessions.deleteConversation(workspaceId, input().boxId, first.id), /CLI shutdown failed/)
+    assert.equal(app.ctx.sessions.open(input()).session.id, first.id)
+    assert.equal(app.ctx.sessionRepo.listByBox(workspaceId, input().boxId).length, 1)
+    assert.equal(app.ctx.sessionRepo.listMessages(first.id).length, 1)
+    assert.equal((await remove(first.id)).statusCode, 409)
+    stopRuntime = async () => {}
+    await app.ctx.sessions.stop(first.id)
+    assert.equal((await remove(first.id)).statusCode, 200)
+    assert.equal(app.ctx.sessionRepo.get(first.id), null)
+  })
+
+  it('serializes deletion with switching, sending and a second deletion during CLI teardown', async () => {
+    const first = app.ctx.sessions.open(input()).session
+    app.ctx.sessions.send(first.id, 'Done'); sinks.get(first.id)!.status('idle')
+    let finishStop!: () => void
+    stopRuntime = () => new Promise(resolve => { finishStop = resolve })
+    const deleting = app.ctx.sessions.deleteConversation(workspaceId, input().boxId, first.id)
+    assert.equal((await remove(first.id)).statusCode, 409)
+    await assert.rejects(app.ctx.sessions.openConversation({ ...input(), newConversation: true }), /finish or stop/)
+    assert.throws(() => app.ctx.sessions.send(first.id, 'Overlap'), /already working/)
+    finishStop()
+    await deleting
+    assert.equal(app.ctx.sessionRepo.get(first.id), null)
+    assert.equal(app.ctx.sessionRepo.listByBox(workspaceId, input().boxId).length, 1)
+  })
+
+  it('protects delegated tasks and their pending replies from conversation deletion', async () => {
+    const parent = app.ctx.sessions.open(input()).session
+    const child = app.ctx.subagents.delegate(parent, 'request:delete-test', { key: 'review', title: 'Reviewer', task: 'Review the code' })
+    assert.equal((await remove(parent.id)).statusCode, 409)
+    const childSession = app.ctx.sessionRepo.findActiveByBox(workspaceId, child.childBoxId)!
+    assert.equal((await remove(childSession.id, workspaceId, child.childBoxId)).statusCode, 409)
+    assert.ok(app.ctx.sessionRepo.get(parent.id))
+    assert.ok(app.ctx.sessionRepo.get(childSession.id))
   })
 
   it('rejects conversations from another box or project without changing the selection', async () => {

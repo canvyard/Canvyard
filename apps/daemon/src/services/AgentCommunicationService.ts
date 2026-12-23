@@ -23,7 +23,7 @@ export class AgentCommunicationService {
   private closed = false
   private readonly pumping = new Set<string>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
-  constructor(private readonly db: Db, private readonly canvas: CanvasRepo, private readonly bus: EventBus) {}
+  constructor(private readonly db: Db, private readonly canvas: CanvasRepo, private readonly bus: EventBus, private readonly maintenance: () => boolean = () => false) {}
   attach(manager: SessionManager): void { this.manager = manager }
 
   start(): void {
@@ -231,7 +231,7 @@ export class AgentCommunicationService {
   }
   wake(workspaceId: string, boxId: string): void { this.schedule(workspaceId, boxId) }
   private schedule(workspaceId: string, boxId: string, delay = 0): void {
-    if (this.closed) return
+    if (this.closed || this.maintenance()) return
     const key = JSON.stringify([workspaceId, boxId])
     if (this.timers.has(key)) return
     const timer = setTimeout(() => { this.timers.delete(key); void this.pump(workspaceId, boxId) }, delay)
@@ -239,7 +239,7 @@ export class AgentCommunicationService {
   }
   private async pump(workspaceId: string, boxId: string): Promise<void> {
     const key = JSON.stringify([workspaceId, boxId])
-    if (this.closed || !this.manager || this.pumping.has(key) || this.isPaused(workspaceId, boxId) || this.manager.boxBusy(workspaceId, boxId)) return
+    if (this.closed || this.maintenance() || !this.manager || this.pumping.has(key) || this.isPaused(workspaceId, boxId) || this.manager.boxBusy(workspaceId, boxId)) return
     const row = this.db.prepare<[string,string], DeliveryRow>("SELECT * FROM agent_deliveries WHERE workspace_id=? AND to_box_id=? AND status='queued' ORDER BY created_at,rowid LIMIT 1").get(workspaceId, boxId)
     if (!row) return
     const delivery = convert(row)

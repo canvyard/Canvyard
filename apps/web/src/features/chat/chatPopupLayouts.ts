@@ -1,7 +1,8 @@
 import type { ChatPopupRect } from './agentChatPlacement'
 
 type LayoutStorage = Pick<Storage, 'getItem' | 'setItem'>
-const storageKey = (workspaceId: string) => `agent-chat-layouts:v1:${workspaceId}`
+// v2 stores canvas offsets from the agent, rather than absolute screen pixels.
+const storageKey = (workspaceId: string) => `agent-chat-layouts:v2:${workspaceId}`
 
 function parseRect(value: unknown): ChatPopupRect | null {
   if (!value || typeof value !== 'object') return null
@@ -10,15 +11,24 @@ function parseRect(value: unknown): ChatPopupRect | null {
   return { left, top, width, height }
 }
 
-export function loadChatPopupLayouts(workspaceId: string, storage?: LayoutStorage): Record<string, ChatPopupRect> {
+function readLayouts(key: string, storage?: LayoutStorage): Record<string, ChatPopupRect> {
   try {
-    const saved: unknown = JSON.parse((storage ?? window.localStorage).getItem(storageKey(workspaceId)) ?? '{}')
+    const saved: unknown = JSON.parse((storage ?? window.localStorage).getItem(key) ?? '{}')
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
     return Object.fromEntries(Object.entries(saved).flatMap(([boxId, value]) => {
       const rect = parseRect(value)
       return rect ? [[boxId, rect]] : []
     }))
   } catch { return {} }
+}
+
+export function loadChatPopupLayouts(workspaceId: string, storage?: LayoutStorage): Record<string, ChatPopupRect> {
+  return readLayouts(storageKey(workspaceId), storage)
+}
+
+/** Converted once the agent's screen position and zoom are known. */
+export function loadLegacyChatPopupLayouts(workspaceId: string, storage?: LayoutStorage): Record<string, ChatPopupRect> {
+  return readLayouts(`agent-chat-layouts:v1:${workspaceId}`, storage)
 }
 
 export function saveChatPopupLayout(workspaceId: string, boxId: string, rect: ChatPopupRect, storage?: LayoutStorage): void {

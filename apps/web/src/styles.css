@@ -76,6 +76,7 @@
 }
 
 .agent-box-card[data-status='needs_attention'] {
+  transform-origin: center;
   animation: agent-box-attention-shake 5s ease-in-out infinite;
 }
 
@@ -94,9 +95,12 @@
 }
 
 @keyframes agent-box-attention-shake {
-  0%, 2%, 10%, 100% { transform: translateX(0); }
-  4%, 8% { transform: translateX(-2px); }
-  6% { transform: translateX(2px); }
+  0%, 32%, 100% { transform: scale(1) rotate(0deg); }
+  5% { transform: scale(1.05) rotate(0deg); }
+  11% { transform: scale(1.05) rotate(-10deg); }
+  17% { transform: scale(1.05) rotate(0deg); }
+  23% { transform: scale(1.05) rotate(10deg); }
+  29% { transform: scale(1.05) rotate(0deg); }
 }
 
 /* Move the robot inside its bounds so collapsed agents stay easy to drag. */
@@ -104,13 +108,12 @@
   animation: agent-box-bot-working 1.4s ease-in-out infinite;
 }
 
-.agent-box-card[data-status='needs_attention'] .agent-box-bot {
-  transform-origin: 50% 70%;
-  animation: agent-box-bot-attention 2.2s ease-in-out infinite;
+.agent-box-card[data-testid='agent-box-icon'][data-status='needs_attention'] {
+  animation: agent-box-attention-shake 5s ease-in-out infinite, agent-box-attention-halo 2.2s ease-in-out infinite;
 }
 
-.agent-box-card[data-testid='agent-box-icon'][data-status='needs_attention'] {
-  animation: agent-box-attention-halo 2.2s ease-in-out infinite;
+.agent-box-card[data-testid='agent-box-icon'][data-status='needs_attention']:is(:hover, :focus-within, :active) {
+  animation: none;
 }
 
 .agent-box-card[data-status='needs_attention'] .agent-box-status-dot {
@@ -120,12 +123,6 @@
 @keyframes agent-box-bot-working {
   0%, 100% { transform: translateY(1px) rotate(-7deg); }
   50% { transform: translateY(-4px) rotate(7deg) scale(1.06); }
-}
-
-@keyframes agent-box-bot-attention {
-  0%, 55%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
-  10%, 30% { transform: translateY(-5px) rotate(-18deg) scale(1.12); }
-  20%, 40% { transform: translateY(-3px) rotate(18deg) scale(1.12); }
 }
 
 @keyframes agent-box-attention-halo {

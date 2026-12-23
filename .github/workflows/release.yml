@@ -33,7 +33,6 @@ jobs:
           node scripts/version.mjs --check "$GITHUB_REF_NAME"
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
-          pnpm notices
           pnpm typecheck
           pnpm test
           pnpm test:hermes

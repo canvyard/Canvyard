@@ -1,6 +1,6 @@
 # Desktop agent notifications
 
-Open **Notifications** in the project toolbar or main dashboard and choose **Enable desktop notifications**. Allow notifications in the browser's prompt. Choose which alerts you want: approval requests, agent questions, and finished tasks. Turn them off from the same panel. Preferences are saved for this browser and origin and synchronize across its tabs; opening the app never requests permission automatically.
+Open **General settings → Notifications** from the project toolbar or main dashboard and choose **Enable desktop notifications**. Allow notifications in the browser's prompt. Choose which alerts you want: approval requests, agent questions, and finished tasks. Turn them off from the same panel. Preferences are saved for this browser and origin and synchronize across its tabs; opening the app never requests permission automatically.
 
 Alerts cover every project while Canvyard is in the background, including app-managed and native child sessions. Clicking an alert focuses the app, opens the source project, selects the agent card, and opens its chat. If the project or box was removed or settled, the app explains that it is no longer available. Notifications never approve a request or send an answer on your behalf.
 

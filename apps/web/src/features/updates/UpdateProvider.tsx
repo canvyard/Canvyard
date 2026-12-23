@@ -6,7 +6,7 @@ import { api } from '../../api/rest'
 import { daemonSocket } from '../../api/socket'
 import { canCancelUpdate, shouldReloadForUpdate, updateLabels, updatePollingDelay } from './updateState'
 
-const UpdateContext = createContext<{status: UpdateStatus | null; open: () => void}>({status: null, open: () => {}})
+const UpdateContext = createContext<{status: UpdateStatus | null; open: () => void; details?: ReactNode; setDetailsVisible?: (visible: boolean) => void}>({status: null, open: () => {}})
 export function VersionControl() {
   const {status, open} = useContext(UpdateContext)
   return <button type="button" data-testid="version-control" onClick={open} title="Canvyard version and updates" className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
@@ -17,6 +17,7 @@ export function VersionControl() {
 export function UpdateProvider({children}: {children: ReactNode}) {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [open, setOpen] = useState(false)
+  const [detailsVisible, setDetailsVisible] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [connectionError, setConnectionError] = useState(false)
   const [pending, setPending] = useState(false)
@@ -57,11 +58,11 @@ export function UpdateProvider({children}: {children: ReactNode}) {
         failures++
         if (active) {setConnectionError(true); setLongDisconnect(Date.now() - lastConnection.current > 90_000)}
       }
-      if (active) timer = setTimeout(() => {void poll()}, updatePollingDelay(next, open, failures))
+      if (active) timer = setTimeout(() => {void poll()}, updatePollingDelay(next, open || detailsVisible, failures))
     }
     void poll()
     return () => {active = false; clearTimeout(timer)}
-  }, [open, refresh, receive])
+  }, [open, detailsVisible, refresh, receive])
   const action = async (work: () => Promise<unknown>) => {
     if (pending) return
     setPending(true); setError(null)
@@ -79,21 +80,7 @@ export function UpdateProvider({children}: {children: ReactNode}) {
     await api.installUpdate(version, request.current.id)
   })
   const activeJob = status?.job && !terminalUpdate(status.job.phase)
-  return <UpdateContext.Provider value={{status, open: () => setOpen(true)}}>
-    <div inert={status?.maintenance ?? false} className="contents">{children}</div>
-    {status?.maintenance && <div role="status" aria-live="polite" className="fixed inset-0 z-[1500] flex items-center justify-center bg-slate-950/60 p-5 backdrop-blur-sm">
-      <div className="max-w-md rounded-2xl bg-white p-6 text-center shadow-xl"><Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin text-indigo-600" />
-        <p className="font-semibold">{status.job ? updateLabels[status.job.phase] : 'Updating Canvyard'}</p>
-        <p className="mt-2 text-sm text-slate-600">Your data is retained. The app will reconnect automatically.</p>
-        {longDisconnect && <p className="mt-3 text-sm text-amber-800">The service is taking longer to reconnect. Check the Canvyard service before retrying.</p>}
-        <button type="button" onClick={() => setOpen(true)} className="mt-4 cursor-pointer text-sm text-indigo-700 underline">Update details</button>
-      </div>
-    </div>}
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[1600] bg-slate-900/35 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1610] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl outline-none">
-          <div className="flex items-center justify-between gap-3"><Dialog.Title className="text-base font-semibold">Canvyard updates</Dialog.Title><Dialog.Close aria-label="Close update details" className="cursor-pointer rounded p-1 hover:bg-slate-100"><X className="h-4 w-4" /></Dialog.Close></div>
-          <Dialog.Description className="mt-2 text-sm text-slate-600">Installed v{status?.installed ?? __CANVYARD_VERSION__}{status?.commit ? ` · ${status.commit.slice(0, 7)}` : ''}</Dialog.Description>
+  const details = <>
           {status?.available && <div className="mt-4 rounded-lg bg-indigo-50 p-3"><p className="text-sm font-semibold text-indigo-900">Version {status.available.version} is available</p><p className="mt-1 text-xs text-indigo-800">Published {new Date(status.available.publishedAt).toLocaleDateString()}</p><a href={status.available.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-indigo-700 underline">Release notes<ArrowUpRight className="h-3 w-3" /></a></div>}
           {!status?.available && status?.checkedAt && !status.checkError && <p className="mt-4 text-sm">No newer stable release is available.</p>}
           <p className="mt-3 text-xs text-slate-500">Last checked: {status?.checkedAt ? new Date(status.checkedAt).toLocaleString() : 'Not checked yet'}</p>
@@ -109,8 +96,35 @@ export function UpdateProvider({children}: {children: ReactNode}) {
             {status?.enabled && status.job?.phase === 'prepared' && <button type="button" disabled={pending || !!status.busyReason || status.maintenance} onClick={() => {void action(() => api.activateUpdate(status.job!.id))}} className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Activate v{status.job.version}</button>}
             {status?.enabled && status.available && !activeJob && <button type="button" disabled={pending || !!status.busyReason || status.maintenance || !!status.checkError} onClick={() => {void install()}} className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Update to {status.available.version}</button>}
           </div>
+  </>
+  return <UpdateContext.Provider value={{status, open: () => setOpen(true), details, setDetailsVisible}}>
+    <div inert={status?.maintenance ?? false} className="contents">{children}</div>
+    {status?.maintenance && <div role="status" aria-live="polite" className="fixed inset-0 z-[1500] flex items-center justify-center bg-slate-950/60 p-5 backdrop-blur-sm">
+      <div className="max-w-md rounded-2xl bg-white p-6 text-center shadow-xl"><Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin text-indigo-600" />
+        <p className="font-semibold">{status.job ? updateLabels[status.job.phase] : 'Updating Canvyard'}</p>
+        <p className="mt-2 text-sm text-slate-600">Your data is retained. The app will reconnect automatically.</p>
+        {longDisconnect && <p className="mt-3 text-sm text-amber-800">The service is taking longer to reconnect. Check the Canvyard service before retrying.</p>}
+        <button type="button" onClick={() => setOpen(true)} className="mt-4 cursor-pointer text-sm text-indigo-700 underline">Update details</button>
+      </div>
+    </div>}
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[1600] bg-slate-900/35 backdrop-blur-sm" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[1610] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl outline-none">
+          <div className="flex items-center justify-between gap-3"><Dialog.Title className="text-base font-semibold">Canvyard updates</Dialog.Title><Dialog.Close aria-label="Close update details" className="cursor-pointer rounded p-1 hover:bg-slate-100"><X className="h-4 w-4" /></Dialog.Close></div>
+          <Dialog.Description className="mt-2 text-sm text-slate-600">Installed v{status?.installed ?? __CANVYARD_VERSION__}{status?.commit ? ` · ${status.commit.slice(0, 7)}` : ''}</Dialog.Description>
+          {details}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   </UpdateContext.Provider>
+}
+
+export function UpdateSettings() {
+  const { status, details, setDetailsVisible } = useContext(UpdateContext)
+  useEffect(() => { setDetailsVisible?.(true); return () => setDetailsVisible?.(false) }, [setDetailsVisible])
+  return <section>
+    <h2 className="text-base font-semibold text-slate-900">Canvyard updates</h2>
+    <p className="mt-2 text-sm text-slate-600">Installed v{status?.installed ?? __CANVYARD_VERSION__}{status?.commit ? ` · ${status.commit.slice(0, 7)}` : ''}</p>
+    {details}
+  </section>
 }

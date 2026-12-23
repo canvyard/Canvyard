@@ -1,3 +1,4 @@
+import { MessageActions } from '../chat/MessageActions'
 import { chatMessageText } from '@canvyard/shared'
 import { useEffect, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -63,7 +64,7 @@ export function HistoryModal({ session, onClose }: HistoryModalProps) {
                   style={{ color: palette.headerText }}
                   className="truncate text-sm font-semibold"
                 >
-                  {session?.conversationTitle || session?.title || 'Settled agent'}
+                  {session?.conversationTitle || session?.title || 'Settled session'}
                 </Dialog.Title>
                 <Dialog.Description className="text-[11px] text-slate-600">
                   Settled{' '}
@@ -87,7 +88,7 @@ export function HistoryModal({ session, onClose }: HistoryModalProps) {
               <p className="text-center text-xs text-rose-600">{error}</p>
             ) : messages.length === 0 ? (
               <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                No messages were exchanged before this agent was settled.
+                No messages were exchanged before this session was settled.
               </div>
             ) : (
               messages.map((msg) => {
@@ -111,7 +112,7 @@ export function HistoryModal({ session, onClose }: HistoryModalProps) {
                           : 'rounded-tl-sm border border-slate-200 bg-white text-slate-800'
                       }`}
                     >
-                      <p className="whitespace-pre-wrap break-words">{chatMessageText(msg)}</p>
+                      <p className="whitespace-pre-wrap break-words">{chatMessageText(msg)}</p><MessageActions text={chatMessageText(msg)} createdAt={msg.createdAt} />
                     </div>
                   </div>
                 )

@@ -105,8 +105,8 @@ Runtime upgrades remain an explicit administrator operation in the first version
 
 ## UI
 
-Place one compact application version control in the dashboard header and
-workspace toolbar. The same shared component opens an update dialog:
+Open **General settings → Version & updates** from the dashboard header or
+workspace toolbar. The shared settings panel shows the installed version and update actions:
 
 ```text
 Canvyard v0.1.0                      [Check for updates]
@@ -120,7 +120,7 @@ An application database backup will be created before switching versions.
 [Later]                             [Update to 0.1.1]
 ```
 
-Match the existing English UI. A badge appears when a newer stable release is
+Match the existing English UI. The panel shows when a newer stable release is
 available; do not interrupt the user with an unsolicited modal. Display busy
 reasons before installation, such as a working agent or an unanswered permission
 prompt. Keep the dialog responsive during preparation and show these stages:
@@ -380,7 +380,7 @@ CANVYARD_CHROMIUM_PATH=/absolute/path/to/chromium \
 ```
 
 It checks desktop/mobile dialogs, offered versions, preparation, activation,
-maintenance, rollback reconnection and the canvas version control. The worker
+maintenance, rollback reconnection and General settings from the canvas. The worker
 is simulated in that UI check; no service is changed.
 
 Before the later VPS test, inventory actual service paths and overlays read-only

@@ -29,7 +29,12 @@ export class ProjectChatService {
     const ids = this.db.prepare<[string,string], {id:string}>('SELECT id FROM agent_deliveries WHERE workspace_id=? AND project_chat_id=? ORDER BY rowid').all(workspaceId, row.id)
     return { id: row.id, sequence: row.sequence, text: row.text, createdAt: row.created_at, recipients: JSON.parse(row.recipients_json), deliveries: ids.map(({id}) => ({
       delivery: this.communications.get(id)!,
-      replies: this.db.prepare<[string], {id:string;content:string;created_at:number}>('SELECT id,content,created_at FROM project_chat_replies WHERE delivery_id=? ORDER BY rowid').all(id).map(reply => ({id:reply.id,content:reply.content,createdAt:reply.created_at} satisfies ProjectChatReply)),
+      replies: this.db.prepare<[string], {id:string;content:string;created_at:number;session_id:string|null}>(`
+        SELECT r.id,r.content,r.created_at,s.id AS session_id FROM project_chat_replies r
+        LEFT JOIN messages m ON m.id=r.id
+        LEFT JOIN agent_sessions s ON s.id=m.session_id AND s.selected=1 AND s.status='active'
+        WHERE r.delivery_id=? ORDER BY r.rowid
+      `).all(id).map(reply => ({id:reply.id,content:reply.content,createdAt:reply.created_at,sessionId:reply.session_id} satisfies ProjectChatReply)),
       ...this.sessions.projectDeliveryStream(id),
     })) }
   }

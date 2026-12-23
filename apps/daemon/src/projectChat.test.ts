@@ -193,8 +193,10 @@ describe('durable project chat',{timeout:20_000},()=>{
     const first=(await send('@alice persist this')).json().entry as ProjectChatEntry
     await delivered(first)
     const alice=app.ctx.sessionRepo.findActiveByBox(workspaceId,'shape:a')!
+    assert.equal(history().entries[0]!.deliveries[0]!.replies[0]!.sessionId,alice.id)
     await app.ctx.sessions.settle(alice.id)
     app.ctx.sessions.delete(alice.id)
+    assert.equal(history().entries[0]!.deliveries[0]!.replies[0]!.sessionId,null)
     assert.deepEqual(history().entries[0]!.deliveries[0]!.replies.map(reply=>reply.content),['Reply from Alice'])
     complete=false
     const running=(await send('@bob interrupted')).json().entry as ProjectChatEntry

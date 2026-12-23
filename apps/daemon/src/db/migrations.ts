@@ -335,6 +335,10 @@ const MIGRATIONS: readonly string[] = [
     ON agent_sessions(workspace_id,box_id) WHERE status='active' AND selected=1;
   CREATE INDEX sessions_box ON agent_sessions(workspace_id,box_id,status);
   `,
+  /* 029 — Project-specific roles; existing roles remain global. */ `
+  ALTER TABLE role_presets ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE;
+  CREATE INDEX role_presets_workspace ON role_presets(workspace_id);
+  `,
 ]
 
 export function runMigrations(db: Database.Database): number {

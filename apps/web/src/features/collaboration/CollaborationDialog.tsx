@@ -6,7 +6,11 @@ export const fieldClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-whi
 export const buttonClass = 'cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40'
 export const primaryClass = 'cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40'
 
-export function CollaborationDialog({ title, description, onClose, children, testId }: { title: string; description: string; onClose: () => void; children: ReactNode; testId: string }) {
+export function CollaborationDialog({ title, description, onClose, children, testId, embedded = false }: { title: string; description: string; onClose: () => void; children: ReactNode; testId: string; embedded?: boolean }) {
+  if (embedded) return <section data-testid={testId} className="flex h-full min-h-0 flex-col overflow-hidden">
+    <header className="shrink-0 border-b border-slate-200 px-5 py-4"><h2 className="text-base font-semibold text-slate-900">{title}</h2><p className="mt-1 text-xs leading-relaxed text-slate-500">{description}</p></header>
+    {children}
+  </section>
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[500] bg-slate-900/35 backdrop-blur-xs" />
     <Dialog.Content data-testid={testId} className="fixed left-1/2 top-1/2 z-[510] flex h-[88vh] w-[calc(100vw-1rem)] max-w-7xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl outline-none">

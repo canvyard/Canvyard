@@ -27,6 +27,7 @@ export function AgentChatWindow({ workspace, editor, box, flush, zIndex, onSettl
       observed={observed} observedStatus={observedTask?.status} observedError={observedTask?.error} nativeControls={nativeControl.controls}
       session={chat.session} messages={chat.messages} streamingText={chat.streamingText} loading={chat.loading} error={chat.error}
       conversations={chat.conversations} onSelectConversation={chat.selectConversation} onNewConversation={chat.newConversation}
+      onForkConversation={chat.forkConversation}
       onRenameConversation={chat.renameConversation}
       onDeleteConversation={chat.deleteConversation}
       settling={settling} editingLocked={editingLocked} workingDirectory={workspace.projectDir}

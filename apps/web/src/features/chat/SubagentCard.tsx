@@ -20,7 +20,7 @@ export function SubagentCard({ shape }: { shape: AgentCardShape }) {
   }, [editor, shape.meta])
   const status = task?.status === 'unknown' ? 'unknown' : shape.props.status === 'working' ? 'running' : shape.props.status === 'needs_attention' ? 'needs_attention' : task?.status ?? 'loading'
   const palette = getBoxPalette(shape.props.color)
-  return <div data-testid="subagent-box-card" data-status={status} className="pointer-events-auto flex h-full w-full select-none flex-col overflow-hidden rounded-xl border-2 shadow-sm hover:shadow-md" style={{ backgroundColor: palette.cardBg, borderColor: palette.border }}>
+  return <div data-testid="subagent-box-card" data-status={status} className="pointer-events-auto flex h-full w-full select-none flex-col overflow-hidden rounded-xl border-2 bg-clip-padding shadow-sm hover:shadow-md" style={{ backgroundColor: palette.cardBg, borderColor: palette.border }}>
     <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2" style={{ backgroundColor: palette.headerBg, color: palette.headerText, borderColor: palette.border }}>
       <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide"><Network className="h-3 w-3" />{shape.meta['nativeSubagent'] ? 'Native sub-agent' : 'Sub-agent'}</span>
       <AgentActivityBadge boxId={shape.id} status={status} fallbackActivity={task?.activity} testId="subagent-activity" />

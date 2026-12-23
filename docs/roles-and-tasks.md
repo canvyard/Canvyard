@@ -2,9 +2,9 @@
 
 ## Role library
 
-Open **Roles** in the project toolbar. Canvyard includes Planner, Builder, Reviewer, and Researcher presets. Create, edit, or delete your own presets with a name, short description, and Markdown instructions. The library is shared across projects on this machine and persists in the daemon database.
+Open **General settings → Role library** from the project toolbar or dashboard. Canvyard includes Planner, Builder, Reviewer, and Researcher presets. Create, edit, or delete your own presets with a name, short description, and Markdown instructions. This global library is shared across projects on this machine and persists in the daemon database. Open **Project settings → Project roles** to create, edit, or delete additional roles available only in the current project. Existing roles remain global after upgrading; project roles are optional.
 
-Choose a saved role and an agent under **Assign in this project**, or open a box's **Expectations & requirements** editor and select **Reusable role**. Each box has at most one role. Role selection saves immediately, independently of the requirements editor's Save/Cancel controls. Assigning a role leaves the box's name, CLI, model, fallback settings, and individual requirements intact.
+Open an agent’s **SOUL.md** editor and select **Reusable role**. The picker separates roles into **Globalne** (global) and **Projektowe** (project) groups, showing each role’s name without a repeated scope prefix. The selected role’s scope is also shown below the picker, including when both libraries contain the same name. Only global roles and this project’s roles appear. Each box has at most one role. Role selection saves immediately, independently of the requirements editor’s Save/Cancel controls. Choose **No role preset** to remove only that assignment. Assigning a role leaves the box’s name, CLI, model, fallback settings, and individual requirements intact.
 
 Every turn reads the current instructions in this order:
 
@@ -13,7 +13,7 @@ Every turn reads the current instructions in this order:
 3. The assigned reusable role.
 4. The agent's individual expectations and requirements.
 
-Edits affect the next turn of every assigned agent, including agents in other projects. Running turns retain their captured context. App-managed children inherit the parent's role assignment when created; native child instructions remain under their owning CLI's control. Removing or deleting a role removes only that instruction layer. Deleting a project leaves the reusable role library intact. Deleted starter roles are not recreated on restart.
+Global role edits affect the next turn of every assigned agent, including agents in other projects. Project role edits affect only assigned agents in that project. Running turns retain their captured context. App-managed children inherit the parent's role assignment when created; native child instructions remain under their owning CLI's control. Removing or deleting a role removes only that instruction layer. Deleting a project deletes its project roles and leaves global roles and other projects’ roles intact. Deleted starter roles are not recreated on restart.
 
 The context inspector shows the role's name, revision, instructions, and position in the combined text. Historical captures preserve the role used for that attempt. Context diffs identify changed instructions, assignment changes, and role revisions. Role saves and deletions require the revision loaded by the editor; stale writes are rejected.
 
@@ -53,7 +53,7 @@ After successfully finishing work, an agent can emit a standalone action:
 
 Only complete, valid blocks for the current turn are staged. There are at most five actions per turn, with unique create keys. They apply as one database transaction only after a successful turn. Failed, stopped, or quota-exhausted attempts do not apply staged board changes. Action receipts deduplicate repeated callbacks. Ownership violations, invalid dependencies, stale revisions, and malformed actions are reported in chat and leave the turn needing attention; the agent must inspect the current board before trying again. An atomic batch failure rolls back its changes.
 
-Limits: 100 reusable roles, 200 tasks per project, 30 dependencies per task, 20,000 characters per role's instructions, and 8,000 characters per task description. There is no automatic task scheduler, recurring-task engine, or worktree provisioning.
+Limits: 100 global roles and 100 roles per project, 200 tasks per project, 30 dependencies per task, 20,000 characters per role's instructions, and 8,000 characters per task description. There is no automatic task scheduler, recurring-task engine, or worktree provisioning.
 
 ## API
 
@@ -61,15 +61,17 @@ All endpoints are local-daemon routes under its existing loopback-origin policy.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET / POST | `/api/roles` | List or create reusable roles |
-| PATCH / DELETE | `/api/roles/:roleId` | Update or delete with `expectedRevision` |
-| GET | `/api/workspaces/:id/collaboration` | Roles, project assignments, tasks, available owners |
+| GET / POST | `/api/roles` | List or create global roles |
+| PATCH / DELETE | `/api/roles/:roleId` | Update or delete global roles with `expectedRevision` |
+| GET / POST | `/api/workspaces/:id/roles` | List or create project-only roles |
+| PATCH / DELETE | `/api/workspaces/:id/roles/:roleId` | Update or delete a role belonging to this project with `expectedRevision` |
+| GET | `/api/workspaces/:id/collaboration` | Global and current-project roles, assignments, tasks, available owners |
 | PUT | `/api/workspaces/:id/boxes/:boxId/role` | Set `{roleId}` or clear with `{roleId:null}` |
 | GET / POST | `/api/workspaces/:id/tasks` | List or create; creates use a UUID `requestId` |
 | PATCH / DELETE | `/api/workspaces/:id/tasks/:taskId` | Update or delete with `expectedRevision` |
 | POST | `/api/workspaces/:id/tasks/:taskId/send` | Send with `expectedRevision` and UUID `requestId` |
 
-Migration 023 adds roles, assignments, project tasks, and task-action receipts. `roles.updated` refreshes the reusable library across projects; `collaboration.updated` refreshes a project's board/assignments. Open panels also reload after WebSocket reconnect. Task dispatch uses the existing Project Chat and inbox recovery semantics.
+Migration 023 adds roles, assignments, project tasks, and task-action receipts. Migration 029 adds an optional project scope, preserving existing global roles and assignments. Role scope cannot be changed through an edit. Cross-project role assignment and mutation are rejected by the daemon. `roles.updated` refreshes the reusable library across projects; `collaboration.updated` refreshes a project's board/assignments. Open panels also reload after WebSocket reconnect. Task dispatch uses the existing Project Chat and inbox recovery semantics.
 
 ## Verification
 

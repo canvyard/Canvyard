@@ -35,7 +35,8 @@ try {
   browser = await chromium.launch({executablePath: process.env.CANVYARD_CHROMIUM_PATH, headless: true})
   const page = await browser.newPage({viewport: {width: 1280, height: 900}})
   await page.goto(`${address}/dashboard`)
-  await page.getByTestId('version-control').click()
+  await page.getByTestId('general-settings-btn').click()
+  await page.getByRole('button', {name: 'Version & updates', exact: true}).click()
   await page.getByText('Version 0.2.0 is available').waitFor()
   await page.getByRole('button', {name: 'Update to 0.2.0'}).click()
   await page.getByRole('button', {name: 'Activate v0.2.0'}).waitFor()
@@ -51,12 +52,15 @@ try {
   const resumed = await fetch(`${address}/api/updates/${job.id}/control`, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Canvyard-Worker': job.capability}, body: JSON.stringify({action: 'resume'})})
   assert.equal(resumed.status, 200)
   await reloaded
-  await page.getByTestId('version-control').click({timeout: 15_000})
+  await page.getByTestId('general-settings-btn').click({timeout: 15_000})
+  await page.getByRole('button', {name: 'Version & updates', exact: true}).click()
   await page.getByText('Synthetic rollback verified.').waitFor()
-  await page.getByRole('button', {name: 'Close update details'}).click()
+  await page.getByRole('button', {name: 'Close general settings'}).click()
   const workspace = created.ctx.workspaces.list()[0]
   await page.goto(`${address}/w/${workspace.slug}`)
-  await page.getByTestId('version-control').click()
+  await page.getByRole('button', {name: 'Project controls', exact: true}).click()
+  await page.getByTestId('general-settings-btn').click()
+  await page.getByRole('button', {name: 'Version & updates', exact: true}).click()
   await page.getByText('Synthetic rollback verified.').waitFor()
   console.log('Update UI verified: desktop and mobile dialog, offered version, preparation, activation, maintenance admission, rollback reconnection and canvas control.')
 } finally {

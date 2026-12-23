@@ -76,12 +76,12 @@ function AgentCard({ shape }: { shape: AgentCardShape }) {
   return (
     <div
       data-testid="agent-box-card"
-      data-status={shape.props.status}
+      data-status={liveActivity?.phase === 'needs_attention' ? 'needs_attention' : shape.props.status}
       style={{
         backgroundColor: palette.cardBg,
         borderColor: palette.border,
       }}
-      className="agent-box-card pointer-events-auto flex h-full w-full select-none flex-col overflow-hidden rounded-xl border-2 shadow-sm transition-shadow hover:shadow-md"
+      className="agent-box-card pointer-events-auto flex h-full w-full select-none flex-col overflow-hidden rounded-xl border-2 bg-clip-padding shadow-sm transition-shadow hover:shadow-md"
     >
       {/* Header */}
       <div
@@ -194,6 +194,7 @@ function AgentCard({ shape }: { shape: AgentCardShape }) {
               type="button"
               disabled={readonly || isSettling}
               data-testid="agent-box-settle"
+              title="Archive this conversation"
               onPointerDown={stopEventPropagation}
               onClick={(e) => {
                 stopEventPropagation(e)
@@ -218,14 +219,16 @@ function AgentCard({ shape }: { shape: AgentCardShape }) {
 
 function AgentCardIcon({ shape }: { shape: AgentCardShape }) {
   const editor = useEditor()
+  const activity = useValue('agent icon activity', () => boxActivityAtom.get()[shape.id], [shape.id])
+  const status = activity?.phase === 'needs_attention' ? 'needs_attention' : shape.props.status
   const locked = useValue('agent icon editing locked', () => editor.getIsReadonly() || editor.isShapeOrAncestorLocked(shape), [editor, shape])
   const palette = getBoxPalette(shape.props.color)
   return <div
     data-testid="agent-box-icon"
-    data-status={shape.props.status}
+    data-status={status}
     role="button"
     tabIndex={0}
-    aria-label={`${shape.props.title}, ${shape.props.status.replaceAll('_', ' ')}. ${locked ? 'Double-click or press Enter to open chat.' : 'Double-click or press Enter to expand. Drag to move.'}`}
+    aria-label={`${shape.props.title}, ${status.replaceAll('_', ' ')}. ${locked ? 'Double-click or press Enter to open chat.' : 'Double-click or press Enter to expand. Drag to move.'}`}
     title={`${shape.props.title} · ${locked ? 'Editing locked · Double-click to chat' : 'Drag to move · Double-click to expand'}`}
     onDoubleClick={event => {
       if (!editor.getIsReadonly()) return
@@ -246,12 +249,12 @@ function AgentCardIcon({ shape }: { shape: AgentCardShape }) {
       }
     }}
     style={{ backgroundColor: palette.dot, borderColor: palette.border }}
-    className="agent-box-card pointer-events-auto relative flex h-full w-full cursor-grab select-none items-center justify-center rounded-xl border-2 text-white shadow-sm hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 active:cursor-grabbing"
+    className="agent-box-card pointer-events-auto relative flex h-full w-full cursor-grab select-none items-center justify-center rounded-xl border-2 bg-clip-padding text-white shadow-sm hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 active:cursor-grabbing"
   >
     <span aria-hidden="true" className="agent-box-bot pointer-events-none inline-flex h-7 w-7">
       <Bot className="h-full w-full" />
     </span>
-    <span aria-hidden="true" className={`agent-box-status-dot pointer-events-none absolute right-1 bottom-1 h-2.5 w-2.5 rounded-full ring-2 ring-white ${shape.props.status === 'working' ? 'bg-amber-400' : shape.props.status === 'needs_attention' ? 'bg-rose-500' : 'bg-emerald-400'}`} />
+    <span aria-hidden="true" className={`agent-box-status-dot pointer-events-none absolute right-1 bottom-1 h-2.5 w-2.5 rounded-full ring-2 ring-white ${status === 'working' ? 'bg-amber-400' : status === 'needs_attention' ? 'bg-rose-500' : 'bg-emerald-400'}`} />
   </div>
 }
 

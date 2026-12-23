@@ -96,10 +96,13 @@ export const api = {
   listProjectFiles: (id: string, directory: string) => request<ProjectFilesResponse>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(directory)}`),
   projectFileUrl: (id: string, path: string, preview = false) => `/api/workspaces/${encodeURIComponent(id)}/files/content?path=${encodeURIComponent(path)}${preview ? '&preview=1' : ''}`,
   uploadProjectFile: (id: string, path: string, file: File) => request<{ path: string }>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }),
+  createProjectFolder: (id: string, path: string) => request<{ path: string }>(`/api/workspaces/${encodeURIComponent(id)}/files/folders?path=${encodeURIComponent(path)}`, { method: 'POST', body: '{}' }),
+  deleteProjectFile: (id: string, path: string) => request<void>(`/api/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
   collaboration: (workspaceId: string) => request<CollaborationState>(`/api/workspaces/${encodeURIComponent(workspaceId)}/collaboration`, { cache: 'no-store' }),
-  createRole: (input: RolePresetInput) => request<{role: RolePreset}>('/api/roles', { method: 'POST', body: JSON.stringify(input) }),
-  updateRole: (id: string, input: RolePresetInput, expectedRevision: number) => request<{role: RolePreset}>(`/api/roles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({...input,expectedRevision}) }),
-  deleteRole: (id: string, expectedRevision: number) => request<void>(`/api/roles/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({expectedRevision}) }),
+  listRoles: (workspaceId?: string) => request<{roles: RolePreset[]}>(workspaceId ? `/api/workspaces/${encodeURIComponent(workspaceId)}/roles` : '/api/roles', { cache: 'no-store' }),
+  createRole: (input: RolePresetInput, workspaceId?: string) => request<{role: RolePreset}>(workspaceId ? `/api/workspaces/${encodeURIComponent(workspaceId)}/roles` : '/api/roles', { method: 'POST', body: JSON.stringify(input) }),
+  updateRole: (id: string, input: RolePresetInput, expectedRevision: number, workspaceId?: string) => request<{role: RolePreset}>(`${workspaceId ? `/api/workspaces/${encodeURIComponent(workspaceId)}` : '/api'}/roles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({...input,expectedRevision}) }),
+  deleteRole: (id: string, expectedRevision: number, workspaceId?: string) => request<void>(`${workspaceId ? `/api/workspaces/${encodeURIComponent(workspaceId)}` : '/api'}/roles/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({expectedRevision}) }),
   assignRole: (workspaceId: string, boxId: string, roleId: string | null) => request<{role: RolePreset | null}>(`/api/workspaces/${encodeURIComponent(workspaceId)}/boxes/${encodeURIComponent(boxId)}/role`, { method: 'PUT', body: JSON.stringify({roleId}) }),
   createTask: (workspaceId: string, input: CreateProjectTask) => request<{task: ProjectTask}>(`/api/workspaces/${encodeURIComponent(workspaceId)}/tasks`, { method: 'POST', body: JSON.stringify(input) }),
   updateTask: (workspaceId: string, id: string, input: UpdateProjectTask) => request<{task: ProjectTask}>(`/api/workspaces/${encodeURIComponent(workspaceId)}/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }),
@@ -228,6 +231,11 @@ export const api = {
 
   getSessionMessages: (sessionId: string) =>
     request<SessionHistoryResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/messages`),
+
+  forkConversation: (sessionId: string, messageId: string) =>
+    request<SessionHistoryResponse & { conversations: AgentSession[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/fork`, {
+      method: 'POST', body: JSON.stringify({ messageId }),
+    }),
 
   renameConversation: (sessionId: string, conversationTitle: string) =>
     request<{ session: AgentSession }>(`/api/sessions/${encodeURIComponent(sessionId)}`, {

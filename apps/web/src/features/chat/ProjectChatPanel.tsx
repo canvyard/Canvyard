@@ -8,6 +8,7 @@ import { boxActivityAtom, openChatForBox } from '../../state/appState'
 import { useProjectChat } from './useProjectChat'
 import { CancelConversationButton } from './CancelConversationButton'
 import { getBoxPalette } from '../../lib/palette'
+import { MessageActions } from './MessageActions'
 import { AgentReplyText } from './AgentReplyText'
 
 function loadDraft(workspaceId: string): {text:string;recipients:string[];bindings:ProjectChatSend['bindings']} {
@@ -101,7 +102,7 @@ export function ProjectChatPanel({workspace,open,editor,flush,onClose,hasAgentCh
     openChatForBox(boxId)
   }
   if (!open) return null
-  return <section role="region" aria-label="Project Chat" data-testid="project-chat-panel" style={{width,maxWidth:'100%'}} className="pointer-events-auto absolute inset-y-0 right-0 z-[360] flex min-w-0 flex-col border-l border-slate-200 bg-white shadow-2xl" onKeyDown={event => { if (event.key === 'Escape' && !query) onClose() }}>
+  return <section role="region" aria-label="Project Chat" data-testid="project-chat-panel" data-chat-surface style={{width,maxWidth:'100%'}} className="pointer-events-auto absolute inset-y-0 right-0 z-[360] flex min-w-0 flex-col border-l border-slate-200 bg-white shadow-2xl" onKeyDown={event => { if (event.key === 'Escape' && !query) onClose() }}>
     <div role="separator" aria-label="Resize project chat" aria-orientation="vertical" aria-valuenow={width} aria-valuemin={320} aria-valuemax={900} tabIndex={0} className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none focus:bg-indigo-200"
       onPointerDown={event => { drag.current = {x:event.clientX,width}; event.currentTarget.setPointerCapture(event.pointerId) }}
       onPointerMove={event => { if (drag.current) setWidth(Math.max(320,Math.min(900,drag.current.width+drag.current.x-event.clientX))) }}
@@ -119,7 +120,7 @@ export function ProjectChatPanel({workspace,open,editor,flush,onClose,hasAgentCh
       {loading && <p role="status" className="text-center text-xs text-slate-500">Loading project chat…</p>}
       {!loading && !history.entries.length && <div className="py-12 text-center"><MessagesSquare className="mx-auto mb-3 h-9 w-9 text-indigo-300" /><h3 className="text-sm font-semibold text-slate-700">Bring your agents into the conversation</h3><p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-slate-500">Use @name to address one agent, or @all to hear from everyone. Replies stay here when you return.</p></div>}
       {history.entries.map(entry => <article key={entry.id} data-testid="project-chat-entry" className="space-y-3">
-        <div className="rounded-xl bg-indigo-600 px-3 py-2.5 text-white"><div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-indigo-100"><span>You → {entry.recipients.map(recipient => recipient.title).join(', ')}</span><time dateTime={new Date(entry.createdAt).toISOString()}>{new Date(entry.createdAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time></div><p className="whitespace-pre-wrap break-words text-xs leading-relaxed [overflow-wrap:anywhere]">{entry.text}</p></div>
+        <div className="rounded-xl bg-indigo-600 px-3 py-2.5 text-white"><div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-indigo-100"><span>You → {entry.recipients.map(recipient => recipient.title).join(', ')}</span></div><p className="whitespace-pre-wrap break-words text-xs leading-relaxed [overflow-wrap:anywhere]">{entry.text}</p><MessageActions text={entry.text} createdAt={entry.createdAt} /></div>
         <div className="ml-3 space-y-2 border-l-2 border-indigo-100 pl-3">{entry.deliveries.map(item => {
           const delivery = item.delivery
           const currentAgent = agents.find(agent => agent.boxId === delivery.toBoxId)
@@ -130,7 +131,13 @@ export function ProjectChatPanel({workspace,open,editor,flush,onClose,hasAgentCh
           const status = delivery.status === 'delivered' ? 'Completed' : delivery.status === 'running' ? phase === 'needs_attention' ? 'Needs attention' : phase === 'running_tools' ? 'Running tools' : 'Thinking…' : delivery.status === 'queued' ? !currentAgent ? 'Agent unavailable' : !currentAgent.configured ? 'Waiting for CLI setup' : paused ? 'Queued · Inbox paused' : 'Queued' : delivery.status === 'failed' ? 'Needs attention' : 'Cancelled'
           return <div key={delivery.id} data-testid="project-chat-agent-reply" data-status={delivery.status} data-agent-color={color} style={{borderColor:palette.border,backgroundColor:palette.cardBg}} className="overflow-hidden rounded-xl border p-3">
             <div style={{backgroundColor:palette.headerBg}} className="-mx-3 -mt-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2"><button type="button" onClick={() => openAgent(delivery.toBoxId)} style={{color:palette.headerText}} className="flex min-w-0 cursor-pointer items-center gap-1.5 text-xs font-semibold hover:opacity-80"><span style={{backgroundColor:palette.dot}} className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-white"><Bot className="h-3.5 w-3.5" /></span><span className="truncate">{currentAgent?.title ?? delivery.toTitle}</span></button><span role="status" className={`flex items-center gap-1 rounded-full bg-white px-1.5 py-0.5 text-[10px] ${delivery.status === 'failed' ? 'text-rose-600' : delivery.status === 'delivered' ? 'text-emerald-600' : 'text-slate-500'}`}>{delivery.status === 'running' && <Loader2 className="h-3 w-3 animate-spin" />}{status}</span></div>
-            {item.replies.map(reply => <div key={reply.id} className="mt-2 text-xs leading-relaxed text-slate-700"><AgentReplyText text={reply.content} /></div>)}
+            {item.replies.map(reply => <div key={reply.id} className="mt-2 text-xs leading-relaxed text-slate-700"><AgentReplyText text={reply.content} /><MessageActions text={reply.content} createdAt={reply.createdAt}
+              forkDisabled={busy || loading || Boolean(editor?.getIsReadonly()) || delivery.status === 'running'}
+              onFork={reply.sessionId && currentAgent ? async () => {
+                setBusy(true)
+                try { await flush(); await api.forkConversation(reply.sessionId!, reply.id); openAgent(delivery.toBoxId) }
+                finally { setBusy(false) }
+              } : undefined} /></div>)}
             {item.streamingText && delivery.status === 'running' && <div data-testid="project-chat-stream" className="mt-2 text-xs leading-relaxed text-slate-700"><AgentReplyText text={item.streamingText} /><span className="ml-1 inline-block h-3 w-1 bg-indigo-400 motion-safe:animate-pulse" /></div>}
             {delivery.error && <p className="mt-2 text-[11px] text-rose-600">{delivery.error}</p>}
             {delivery.status === 'delivered' && !item.replies.length && <p className="mt-2 text-xs text-slate-400">Completed without a text reply.</p>}

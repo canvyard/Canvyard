@@ -85,6 +85,7 @@ export interface OpenSessionInput {
   provider?: CliProvider | undefined
   sessionId?: string | undefined
   newConversation?: boolean | undefined
+  forkFrom?: { sessionId: string; messageId: string } | undefined
 }
 
 function readShapeProp(record: unknown, key: string): string | undefined {
@@ -379,6 +380,11 @@ export class SessionManager {
   async openConversation(input: OpenSessionInput) {
     this.assertWorkAdmitted()
     const previous = this.deps.sessions.findActiveByBox(input.workspaceId, input.boxId)
+    if (input.forkFrom) {
+      if (!input.newConversation || input.sessionId) throw conflict('A fork must create a new conversation.')
+      if (previous?.id !== input.forkFrom.sessionId) throw conflict('Select the source conversation before branching.')
+      if (!this.deps.sessions.listMessages(previous.id).some(message => message.id === input.forkFrom!.messageId)) throw notFound('Message')
+    }
     const changing = input.newConversation || (input.sessionId && input.sessionId !== previous?.id)
     if (!changing) return this.open(input)
     if (input.newConversation && input.sessionId) throw conflict('Choose an existing conversation or create a new one.')
@@ -400,12 +406,23 @@ export class SessionManager {
           catch (error) { this.failedStops.set(previous.id, runtime); this.publishStatus(previous, 'needs_attention'); throw error }
         }
         this.forgetPrimary(previous.id)
-        const opened = this.open(input)
+        const opened = this.openNewConversation(input)
         this.deps.sessions.select(opened.session.id)
         return { ...opened, session: this.deps.sessions.get(opened.session.id)!, conversations: this.deps.sessions.listByBox(input.workspaceId, input.boxId) }
       } finally { this.stopping.delete(previous.id) }
     }
-    return this.open(input)
+    return this.openNewConversation(input)
+  }
+
+  private openNewConversation(input: OpenSessionInput) {
+    return this.deps.db.transaction(() => {
+      const opened = this.open(input)
+      if (input.forkFrom) {
+        this.deps.sessions.copyHistory(input.forkFrom.sessionId, opened.session.id, input.forkFrom.messageId)
+        this.deps.sessions.nameConversation(opened.session.id, `Branch · ${this.deps.sessions.get(input.forkFrom.sessionId)!.conversationTitle || 'Conversation'}`)
+      }
+      return this.conversationSnapshot(opened.session)
+    })()
   }
 
   open(input: OpenSessionInput): { session: AgentSession; conversations: AgentSession[]; messages: ChatMessage[]; status: AgentStatus; activity: AgentActivity; streamingText: string } {

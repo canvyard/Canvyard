@@ -64,5 +64,12 @@ export function useAgentChatSession(workspaceId: string, box: AgentCardShape, fl
     }
   }
 
-  return { ...state, selectConversation: (sessionId: string) => changeConversation(sessionId), newConversation: () => changeConversation(), renameConversation, deleteConversation }
+  const forkConversation = async (messageId: string) => {
+    if (!state.session) throw new Error('Wait for the session to connect.')
+    await flush()
+    const snapshot = await api.forkConversation(state.session.id, messageId)
+    setState(previous => updateAgentChatSession(previous, { type: 'session.opened', ...snapshot }, workspaceId, box.id))
+  }
+
+  return { ...state, forkConversation, selectConversation: (sessionId: string) => changeConversation(sessionId), newConversation: () => changeConversation(), renameConversation, deleteConversation }
 }

@@ -68,7 +68,8 @@ export function useProjectChat(workspaceId: string, open: boolean) {
       }
       if (event.type === 'chat.message' && event.workspaceId === workspaceId && event.message.deliveryId) { streams.current.delete(event.message.deliveryId); schedule() }
       if ((event.type === 'project.chat.updated' || event.type === 'agent.inbox') && event.workspaceId === workspaceId) schedule()
-      if ((event.type === 'session.settled' || event.type === 'session.restored') && event.session.workspaceId === workspaceId) schedule()
+      if (event.type === 'session.deleted' && event.workspaceId === workspaceId) schedule()
+      if ((event.type === 'session.opened' || event.type === 'session.settled' || event.type === 'session.restored') && event.session.workspaceId === workspaceId) schedule()
     })
     void refresh()
     return () => { off(); if (timer) clearTimeout(timer); generation.current++ }

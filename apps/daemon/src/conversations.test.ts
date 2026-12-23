@@ -33,6 +33,59 @@ describe('multiple conversations in one AgentBox', () => {
   })
   afterEach(async () => { stopRuntime = async () => {}; await app.app.close(); fs.rmSync(home, { recursive: true, force: true }) })
 
+  it('branches through the selected message with independent IDs and native context', async () => {
+    const source = app.ctx.sessions.open(input()).session
+    app.ctx.sessions.send(source.id, 'Plan a synthetic migration')
+    sinks.get(source.id)!.message('First answer'); sinks.get(source.id)!.status('idle')
+    app.ctx.sessions.send(source.id, 'Later question')
+    sinks.get(source.id)!.message('Later answer'); sinks.get(source.id)!.status('idle')
+    const original = app.ctx.sessions.history(source.id).messages
+    const result = await app.app.inject({ method: 'POST', url: `/api/sessions/${source.id}/fork`, payload: { messageId: original[1]!.id } })
+    assert.equal(result.statusCode, 200, result.body)
+    const fork = result.json()
+    assert.notEqual(fork.session.id, source.id)
+    assert.deepEqual(fork.messages.map((m: { content: string }) => m.content), original.slice(0, 2).map(m => m.content))
+    assert.deepEqual(fork.messages.map((m: { createdAt: number }) => m.createdAt), original.slice(0, 2).map(m => m.createdAt))
+    assert.ok(fork.messages.every((m: { id: string; sessionId: string }) => m.sessionId === fork.session.id && !original.some(old => old.id === m.id)))
+    assert.deepEqual(app.ctx.sessions.history(source.id).messages, original)
+    assert.equal(app.ctx.sessionRepo.getResumeId(fork.session.id), null)
+    assert.equal(launches.length, 1, 'branching does not launch a CLI')
+    app.ctx.sessions.send(fork.session.id, 'Continue this branch')
+    assert.equal(launches.at(-1)!.resumeId, null)
+    assert.deepEqual(launches.at(-1)!.getHistory!().map(m => m.content), ['Plan a synthetic migration', 'First answer', 'Continue this branch'])
+  })
+
+  it('rejects invalid branch points and branching during work without creating conversations', async () => {
+    const source = app.ctx.sessions.open(input()).session
+    const fork = (messageId: string) => app.app.inject({ method: 'POST', url: `/api/sessions/${source.id}/fork`, payload: { messageId } })
+    assert.equal((await fork('missing')).statusCode, 404)
+    app.ctx.sessions.send(source.id, 'Still working')
+    const message = app.ctx.sessions.history(source.id).messages[0]!
+    assert.equal((await fork(message.id)).statusCode, 409)
+    assert.equal(app.ctx.sessionRepo.listByBox(workspaceId, input().boxId).length, 1)
+    sinks.get(source.id)!.status('idle')
+    const other = await app.ctx.sessions.openConversation({ ...input(), newConversation: true })
+    assert.equal((await fork(message.id)).statusCode, 409)
+    assert.equal(app.ctx.sessionRepo.findActiveByBox(workspaceId, input().boxId)!.id, other.session.id)
+  })
+
+  it('preserves profile history boundaries and detaches delivery ownership in a branch', async () => {
+    const source = app.ctx.sessions.open(input()).session
+    app.ctx.sessionRepo.addMessage({ id: 'old-profile', sessionId: source.id, role: 'user', content: 'Earlier profile context', createdAt: 1 })
+    app.ctx.sessionRepo.bindHermesProfile(source.id, 'synthetic', 'synthetic-key', true)
+    app.ctx.sessionRepo.addMessage({ id: 'new-profile', sessionId: source.id, role: 'agent', content: 'Current profile context', createdAt: 2, deliveryId: 'old-delivery' })
+    // Retain the same profile boundary in the new native conversation.
+    const target = app.ctx.sessions.open({ ...input(), newConversation: true }).session
+    app.ctx.sessionRepo.bindHermesProfile(target.id, 'synthetic', 'synthetic-key', false)
+    app.ctx.sessionRepo.copyHistory(source.id, target.id, 'new-profile')
+    assert.deepEqual(app.ctx.sessionRepo.listMessages(target.id).map(m => m.content), ['Earlier profile context', 'Current profile context'])
+    assert.deepEqual(app.ctx.sessionRepo.runtimeHistory(target.id).map(m => m.content), ['Current profile context'])
+    assert.equal(app.ctx.sessionRepo.listMessages(target.id).at(-1)!.deliveryId, undefined)
+    const otherProfile = app.ctx.sessions.open({ ...input(), newConversation: true }).session
+    app.ctx.sessionRepo.copyHistory(source.id, otherProfile.id, 'new-profile')
+    assert.deepEqual(app.ctx.sessionRepo.runtimeHistory(otherProfile.id), [], 'another profile never receives copied native context')
+  })
+
   it('creates fresh histories and resumes the chosen conversation with its own native ID', async () => {
     const first = app.ctx.sessions.open(input()).session
     app.ctx.sessions.send(first.id, 'Plan the migration')
@@ -248,11 +301,15 @@ describe('multiple conversations in one AgentBox', () => {
     assert.equal(app.ctx.sessions.boxBusy(workspaceId, input().boxId), false)
   })
 
-  it('migrates an existing single-session database without losing history or native identity', () => {
+  it('migrates an existing single-session database without losing history, native identity or global roles', () => {
+    const oldRole = app.ctx.roles.create({name: 'Existing role', description: '', instructions: 'Keep existing role instructions.'})
+    app.ctx.roles.assign(workspaceId, input().boxId, oldRole.id)
     const first = app.ctx.sessions.open(input()).session
     app.ctx.sessionRepo.addMessage({ id: 'old-message', sessionId: first.id, role: 'user', content: 'Existing transcript', createdAt: 1 })
     app.ctx.sessionRepo.setResumeId(first.id, 'existing-native-id')
     app.ctx.db.exec(`
+      DROP INDEX role_presets_workspace;
+      ALTER TABLE role_presets DROP COLUMN workspace_id;
       DROP INDEX one_selected_session_per_box;
       DROP INDEX sessions_box;
       ALTER TABLE agent_sessions DROP COLUMN selected;
@@ -261,6 +318,9 @@ describe('multiple conversations in one AgentBox', () => {
       PRAGMA user_version=27;
     `)
     runMigrations(app.ctx.db)
+    assert.equal(app.ctx.roles.forBox(workspaceId, input().boxId)?.id, oldRole.id)
+    assert.equal(app.ctx.roles.require(oldRole.id).workspaceId, null)
+    assert.equal(app.ctx.roles.require(oldRole.id).instructions, oldRole.instructions)
     assert.equal(app.ctx.sessions.open(input()).session.id, first.id)
     assert.equal(app.ctx.sessionRepo.getResumeId(first.id), 'existing-native-id')
     assert.equal(app.ctx.sessionRepo.listMessages(first.id)[0]!.content, 'Existing transcript')

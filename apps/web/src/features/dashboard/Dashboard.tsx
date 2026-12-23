@@ -1,6 +1,6 @@
 import { AppSelect } from '../../ui/AppSelect'
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowUpRight, ChevronRight, FolderOpen, GalleryHorizontalEnd, Loader2, Pencil, Pin, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, FolderOpen, GalleryHorizontalEnd, Loader2, Pencil, Pin, Plus, Settings, Trash2 } from 'lucide-react'
 import { DEFAULT_DASHBOARD_ID, type NamedDashboard, type DashboardWidget, type WidgetSummary, type Workspace } from '@canvyard/shared'
 import { api, ApiClientError } from '../../api/rest'
 import { daemonSocket } from '../../api/socket'
@@ -10,14 +10,12 @@ import { DashboardNameDialog } from './DashboardNameDialog'
 import { DashboardCanvas } from './DashboardCanvas'
 import { WidgetGallery } from './WidgetGallery'
 import { ProjectPicker } from '../workspace/ProjectPicker'
-import { NotificationSettings } from '../notifications/NotificationSettings'
-import type { DesktopNotificationSettings } from '../notifications/useDesktopNotifications'
+import { ProjectAttentionIndicator } from '../workspace/ProjectAttention'
 import { useEditingLock } from '../../state/useEditingLock'
 import { EditingLockButton } from '../../ui/EditingLockButton'
-import { VersionControl } from '../updates/UpdateProvider'
 
-export function Dashboard({ workspaces, onOpenWorkspace, onNewWorkspace, notifications }: {
-  notifications: DesktopNotificationSettings
+export function Dashboard({ workspaces, onOpenWorkspace, onNewWorkspace, onOpenGeneralSettings }: {
+  onOpenGeneralSettings: () => void
   workspaces: Workspace[]
   onOpenWorkspace: (slug: string) => void
   onNewWorkspace: () => void
@@ -112,8 +110,7 @@ export function Dashboard({ workspaces, onOpenWorkspace, onNewWorkspace, notific
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-3 sm:px-8 sm:py-4">
       <div className="flex items-center gap-3"><img src="/brand/canvyard-logo-96.png?v=canvyard-1" alt="" width={36} height={36} className="h-9 w-9 shrink-0" /><div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Canvyard</p><h1 className="text-base font-semibold">Dashboards</h1></div></div>
       <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto [&>button]:min-h-11 [&>button]:justify-center sm:[&>button]:min-h-0">
-        <NotificationSettings settings={notifications} />
-        <VersionControl />
+        <button type="button" data-testid="general-settings-btn" onClick={onOpenGeneralSettings} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"><Settings className="h-3.5 w-3.5" />General settings</button>
         <ProjectPicker className="order-first col-span-2 w-full sm:order-none sm:w-auto" workspaces={workspaces} onSelectWorkspace={onOpenWorkspace} onOpenNewWorkspace={onNewWorkspace} />
         <button type="button" onClick={onNewWorkspace} className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"><Plus className="h-3.5 w-3.5" />New project</button>
       </div>
@@ -155,7 +152,7 @@ export function Dashboard({ workspaces, onOpenWorkspace, onNewWorkspace, notific
             <span className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-500"><Pin className="h-6 w-6" /></span>
             <h3 className="text-base font-semibold">Bring your widgets together</h3>
             <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500">Open a widget in any project and choose <strong className="font-medium text-slate-700">Pin to…</strong>, then select this dashboard. A widget can appear on several dashboards, each with its own layout.</p>
-            <div className="mt-6 flex flex-wrap justify-center gap-2">{workspaces.slice(0, 4).map(workspace => <button key={workspace.id} type="button" onClick={() => onOpenWorkspace(workspace.slug)} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:border-indigo-200 hover:bg-indigo-50"><FolderOpen className="h-3.5 w-3.5" />{workspace.name}<ArrowUpRight className="h-3.5 w-3.5 text-slate-400" /></button>)}</div>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">{workspaces.slice(0, 4).map(workspace => <button key={workspace.id} type="button" onClick={() => onOpenWorkspace(workspace.slug)} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:border-indigo-200 hover:bg-indigo-50"><FolderOpen className="h-3.5 w-3.5" />{workspace.name}<ProjectAttentionIndicator workspaceId={workspace.id} /><ArrowUpRight className="h-3.5 w-3.5 text-slate-400" /></button>)}</div>
           </div></section>
         ) : <DashboardCanvas key={dashboardId} widgets={widgets} filter={filter} locked={locked} controlsContainer={layoutControlsContainer} onExpand={setExpanded} onOpenWorkspace={onOpenWorkspace} onSummary={receiveSummary} onError={message => { if (alive.current) setError(message) }} />}
     </main>

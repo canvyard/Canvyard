@@ -25,7 +25,7 @@ import { ArrowBendHandle } from './ArrowBendHandle.tsx'
 import { marqueeArrowIds } from './canvasSelection.ts'
 import { beginCanvasText, createCanvasText, textFor } from './canvasText.ts'
 import { canvasInk, canvasStrokeWidth } from './canvasStyles.ts'
-import { snapCanvasMove, normalizeStroke, type AlignmentGuide } from './canvasGestures.ts'
+import { CanvasMoveGesture, snapCanvasMove, normalizeStroke, type AlignmentGuide } from './canvasGestures.ts'
 import { CanvasPanGesture, shiftWheelDelta } from './canvasPan.ts'
 import { CanvasContextMenu } from './ui/CanvasContextMenu'
 import { isAgentCardCollapsed, toggleAgentCardDisplay } from './agentCardDisplay'
@@ -100,7 +100,7 @@ function ConnectionEdge({ id, data, markerStart, markerEnd, selected }: EdgeProp
   const status = dominant ? (dominant.route.active ?? dominant.route.latest).status : ''
   const color = ({running:'#6366f1',queued:'#b77907',delivered:'#059669',failed:'#e11d48',cancelled:'#64748b'} as Record<string,string>)[status] ?? canvasInk(arrow.props.color)
   return <>
-    <BaseEdge id={id} path={path} {...(markerStart ? {markerStart} : {})} {...(markerEnd ? {markerEnd} : {})} style={{ stroke: color, strokeWidth: canvasStrokeWidth(arrow.props.size), filter:selected?'drop-shadow(0 0 2px #818cf8)':undefined, opacity: arrow.opacity, strokeDasharray: status === 'running' || status === 'queued' || arrow.props.dash === 'dashed' ? '7 5' : undefined }} className={status === 'running' ? 'agent-arrow-running' : undefined} />
+    <g data-canvas-shape={id}><BaseEdge id={id} path={path} {...(markerStart ? {markerStart} : {})} {...(markerEnd ? {markerEnd} : {})} style={{ stroke: color, strokeWidth: canvasStrokeWidth(arrow.props.size), filter:selected?'drop-shadow(0 0 2px #818cf8)':undefined, opacity: arrow.opacity, strokeDasharray: status === 'running' || status === 'queued' || arrow.props.dash === 'dashed' ? '7 5' : undefined }} className={status === 'running' ? 'agent-arrow-running' : undefined} /></g>
     <EdgeLabelRenderer>{selected && !locked && (['start','end'] as const).map(terminal => {
       const point = terminal === 'start' ? start : end
       return <button key={terminal} type="button" aria-label={`Move arrow ${terminal}`} className="canvas-arrow-endpoint nodrag nopan absolute h-3 w-3 cursor-crosshair rounded-full border-2 border-indigo-500 bg-white"
@@ -163,6 +163,8 @@ function createConnection(editor: Editor, from: string, to: string) {
 
 function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;onMount:(editor:Editor|null)=>void}) {
   const pan = useMemo(() => new CanvasPanGesture(editor), [editor])
+  const move = useMemo(() => new CanvasMoveGesture(editor), [editor])
+  const moveCapture = useRef<Element | null>(null)
   const flow = useReactFlow<CanvasNode,CanvasEdge>()
   const {selectionStore,viewportStore}=useReactFlowStoreApi<CanvasNode,CanvasEdge>()
   const flowRef = useRef(flow)
@@ -323,6 +325,12 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
     setArrowStart(null);setPointer(null);if(!editor.getIsToolLocked())editor.setCurrentTool('select')
   }
   const cancelGesture=()=>{
+    const movePointer=move.pointerId
+    if(movePointer!==undefined){
+      suppressClick.current=move.end(movePointer)
+      if(moveCapture.current?.hasPointerCapture(movePointer))moveCapture.current.releasePointerCapture(movePointer)
+    }
+    moveCapture.current=null
     const panPointer=pan.pointerId
     pan.cancel()
     if(panPointer!==undefined&&ref.current?.hasPointerCapture(panPointer))ref.current.releasePointerCapture(panPointer)
@@ -335,7 +343,7 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
   useEffect(()=>{
     const container=ref.current
     if(!container)return
-    const editable=(target:EventTarget|null)=>target instanceof Element&&Boolean(target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],[role="dialog"],[role="combobox"],[role="menu"]'))
+    const editable=(target:EventTarget|null)=>target instanceof Element&&Boolean(target.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],[role="dialog"],[role="combobox"],[role="menu"],[data-chat-surface]'))
     const keydown=(event:KeyboardEvent)=>{
       altPressed.current=event.altKey
       const active=container.ownerDocument.activeElement
@@ -385,7 +393,7 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
 
   return <div ref={ref} data-testid="flow-canvas" className={`relative h-full w-full outline-none canvas-tool-${tool}`} tabIndex={0}
     onContextMenuCapture={event=>{
-      if(!(event.target instanceof Element)||event.target.closest('button,input,textarea,select,[contenteditable="true"],iframe,[role="toolbar"],[role="menu"]'))return
+      if(!(event.target instanceof Element)||event.target.closest('button,input,textarea,select,[contenteditable="true"],iframe,[role="toolbar"],[role="menu"],[data-chat-surface]'))return
       if(event.ctrlKey){event.preventDefault();return}
       event.preventDefault();event.stopPropagation();ref.current?.focus({preventScroll:true})
       const shapeId=event.target.closest('[data-canvas-shape]')?.getAttribute('data-canvas-shape')??event.target.closest('.react-flow__edge')?.getAttribute('data-id')
@@ -394,10 +402,10 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       const rect=event.currentTarget.getBoundingClientRect()
       setContextMenu({x:Math.max(4,Math.min(event.clientX-rect.left,rect.width-216)),y:Math.max(4,Math.min(event.clientY-rect.top,rect.height-330)),point:editor.screenToPage({x:event.clientX,y:event.clientY})})
     }}
-    onClickCapture={event=>{if(suppressClick.current){suppressClick.current=false;if(!(event.target instanceof Element)||!event.target.closest('button,input,textarea,select,[role="toolbar"],[role="menu"]')){event.preventDefault();event.stopPropagation()}}}}
+    onClickCapture={event=>{if(suppressClick.current){suppressClick.current=false;if(!(event.target instanceof Element)||!event.target.closest('button,input,textarea,select,[role="toolbar"],[role="menu"],[data-chat-surface]')){event.preventDefault();event.stopPropagation()}}}}
     onPointerDownCapture={event => {
       editor.updateInstanceState({isFocused:true})
-      if((event.button!==0&&!(event.ctrlKey&&event.button===2))||!(event.target instanceof Element)||event.target.closest('button,input,textarea,select,[contenteditable="true"],iframe,[role="toolbar"],[role="menu"],.react-flow__resize-control'))return
+      if((event.button!==0&&!(event.ctrlKey&&event.button===2))||!(event.target instanceof Element)||event.target.closest('button,input,textarea,select,[contenteditable="true"],iframe,[role="toolbar"],[role="menu"],[data-chat-surface],.react-flow__resize-control'))return
       event.currentTarget.focus({preventScroll:true})
       altPressed.current=event.altKey
       if(pan.begin(event)){event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);return}
@@ -414,6 +422,11 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       const id = event.target.closest('[data-canvas-shape]')?.getAttribute('data-canvas-shape')
       let shape = id ? editor.getShape(id) : undefined
       if (!shape) return
+      if(shape.type==='arrow'&&!event.shiftKey&&!event.metaKey&&!event.ctrlKey&&move.begin(shape.id,{pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY})){
+        event.preventDefault();event.stopPropagation()
+        moveCapture.current=event.target;event.target.setPointerCapture(event.pointerId)
+        return
+      }
       let group = shape.type === 'group' ? shape : undefined
       const seen = new Set<string>()
       while (shape && !seen.has(shape.id)) {
@@ -429,7 +442,7 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
     }}
     onPointerMove={event => {
       altPressed.current=event.altKey
-      if(pan.move(event))return
+      if(pan.move(event)||move.move(event))return
       const point=editor.screenToPage({x:event.clientX,y:event.clientY})
       if (arrowStart) setPointer(point)
       const current=gesture.current
@@ -452,6 +465,11 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       setGuides(snap.guides);editor.updateShape({id:group.id,type:'group',...snapped})
     }}
     onPointerUp={event => {
+      if(move.pointerId===event.pointerId){
+        suppressClick.current=move.end(event.pointerId)
+        if(moveCapture.current?.hasPointerCapture(event.pointerId))moveCapture.current.releasePointerCapture(event.pointerId)
+        moveCapture.current=null;return
+      }
       if(pan.end(event.pointerId)){suppressClick.current=true;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);return}
       const current=gesture.current
       if(current){
@@ -478,7 +496,7 @@ function FlowSurface({ editor, locked, onMount }: {editor:Editor;locked:boolean;
       if (event.currentTarget.hasPointerCapture(drag.pointer)) event.currentTarget.releasePointerCapture(drag.pointer)
       finishNodeDrop(editor,drag.id);editor.endHistoryGroup()
     }}
-    onPointerCancel={cancelGesture} onLostPointerCapture={event=>{pan.end(event.pointerId)}}>
+    onPointerCancel={cancelGesture} onLostPointerCapture={event=>{pan.end(event.pointerId);if(move.pointerId===event.pointerId){suppressClick.current=move.end(event.pointerId);moveCapture.current=null}}}>
     <CanvasBackground />
     <CanvasGrid x={viewport.x/viewport.zoom} y={viewport.y/viewport.zoom} z={viewport.zoom} size={20} />
     <ReactFlow<CanvasNode,CanvasEdge> nodes={nodes.length?nodes:EMPTY_NODES} edges={edges} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}

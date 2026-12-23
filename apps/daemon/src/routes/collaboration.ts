@@ -20,10 +20,30 @@ export function registerCollaborationRoutes(app:FastifyInstance,ctx:AppContext):
     ctx.roles.delete(req.params.roleId,expectedRevision)
     return reply.code(204).send()
   })
+  app.get<{Params:{id:string}}>('/api/workspaces/:id/roles',req=>{
+    ctx.workspaces.require(req.params.id)
+    return {roles:ctx.roles.list(req.params.id)}
+  })
+  app.post<{Params:{id:string}}>('/api/workspaces/:id/roles',(req,reply)=>{
+    ctx.workspaces.require(req.params.id)
+    reply.code(201)
+    return {role:ctx.roles.create(parseWith(RolePresetInputSchema,req.body),req.params.id)}
+  })
+  app.patch<{Params:{id:string;roleId:string}}>('/api/workspaces/:id/roles/:roleId',req=>{
+    ctx.workspaces.require(req.params.id)
+    const {expectedRevision,...input}=parseWith(RolePresetInputSchema.extend({expectedRevision:z.number().int().positive()}).strict(),req.body)
+    return {role:ctx.roles.update(req.params.roleId,input,expectedRevision,req.params.id)}
+  })
+  app.delete<{Params:{id:string;roleId:string}}>('/api/workspaces/:id/roles/:roleId',(req,reply)=>{
+    ctx.workspaces.require(req.params.id)
+    const {expectedRevision}=parseWith(revisionSchema,req.body)
+    ctx.roles.delete(req.params.roleId,expectedRevision,req.params.id)
+    return reply.code(204).send()
+  })
   app.get<{Params:{id:string}}>('/api/workspaces/:id/collaboration',(req):CollaborationState=>{
     const workspaceId=req.params.id
     ctx.workspaces.require(workspaceId)
-    return {roles:ctx.roles.list(),assignments:ctx.roles.assignments(workspaceId),tasks:ctx.tasks.list(workspaceId),agents:ctx.tasks.agents(workspaceId)}
+    return {roles:ctx.roles.available(workspaceId),assignments:ctx.roles.assignments(workspaceId),tasks:ctx.tasks.list(workspaceId),agents:ctx.tasks.agents(workspaceId)}
   })
   app.put<{Params:{id:string;boxId:string}}>('/api/workspaces/:id/boxes/:boxId/role',req=>{
     ctx.workspaces.require(req.params.id)

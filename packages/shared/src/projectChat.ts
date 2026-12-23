@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { AgentDelivery } from './domain.ts'
 
 export interface ProjectChatAgent { boxId: string; title: string; handle: string; color?: string; configured: boolean; paused?: boolean }
-export interface ProjectChatReply { id: string; content: string; createdAt: number }
+export interface ProjectChatReply { id: string; content: string; createdAt: number; sessionId?: string | null }
 export interface ProjectChatEntry {
   id: string
   sequence: number

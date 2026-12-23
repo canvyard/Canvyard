@@ -7,6 +7,7 @@ export interface SelectOption {
   value: string
   label: string
   disabled?: boolean
+  group?: string
 }
 
 export function AppSelect({ value, options, onValueChange, disabled, className = '', id, 'aria-label': label }: {
@@ -29,6 +30,7 @@ export function AppSelect({ value, options, onValueChange, disabled, className =
   // Radix reserves an empty item value. Prefix every value so callers can keep
   // using an empty string for a selectable placeholder or reset option.
   const encode = (value: string) => `value:${value}`
+  const groups = [...new Set(options.map(option => option.group))]
 
   return <Select.Root onOpenChange={alignMenu} value={encode(value)} onValueChange={next => onValueChange(next.slice('value:'.length))} disabled={disabled}>
     <Select.Trigger ref={trigger} id={id} aria-label={label} className={`${dropdownControlClassName} ${dropdownTriggerClassName} ${className}`}>
@@ -39,13 +41,13 @@ export function AppSelect({ value, options, onValueChange, disabled, className =
       <Select.Content position="popper" align={align} sideOffset={6} collisionPadding={8} className={`${dropdownSurfaceClassName} z-[700] max-h-[min(20rem,var(--radix-select-content-available-height))] w-max min-w-[min(max(14rem,var(--radix-select-trigger-width)),calc(100vw-16px))] max-w-[min(max(20rem,var(--radix-select-trigger-width)),calc(100vw-16px))] outline-none`}>
         <Select.ScrollUpButton className="flex items-center justify-center py-1 text-slate-400"><ChevronUp className="h-3.5 w-3.5" /></Select.ScrollUpButton>
         <Select.Viewport>
-          <Select.Group>
-            <Select.Label className={dropdownHeadingClassName}>{label}</Select.Label>
-            {options.map(option => <Select.Item key={option.value} value={encode(option.value)} disabled={option.disabled} textValue={option.label} className={`${dropdownItemClassName} ${option.value === value ? dropdownSelectedItemClassName : dropdownUnselectedItemClassName}`}>
+          {groups.map(group => <Select.Group key={group ?? ''}>
+            <Select.Label className={dropdownHeadingClassName}>{group ?? label}</Select.Label>
+            {options.filter(option => option.group === group).map(option => <Select.Item key={option.value} value={encode(option.value)} disabled={option.disabled} textValue={option.label} className={`${dropdownItemClassName} ${option.value === value ? dropdownSelectedItemClassName : dropdownUnselectedItemClassName}`}>
               <span className="min-w-0 [overflow-wrap:anywhere]"><Select.ItemText>{option.label}</Select.ItemText></span>
               <Select.ItemIndicator><Check className="h-3.5 w-3.5 shrink-0 text-indigo-600" /></Select.ItemIndicator>
             </Select.Item>)}
-          </Select.Group>
+          </Select.Group>)}
         </Select.Viewport>
         <Select.ScrollDownButton className="flex items-center justify-center py-1 text-slate-400"><ChevronDown className="h-3.5 w-3.5" /></Select.ScrollDownButton>
       </Select.Content>

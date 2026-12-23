@@ -5,13 +5,12 @@ import { api } from './api/rest'
 import { daemonSocket } from './api/socket'
 import { CanvasView } from './canvas/CanvasView'
 import { TopBar } from './canvas/ui/TopBar'
-import { ContextEditorModal } from './features/workspace/ContextEditorModal'
+import { GeneralSettingsDialog } from './features/settings/GeneralSettingsDialog'
 import { NewWorkspaceDialog } from './features/workspace/NewWorkspaceDialog'
 import { DeleteWorkspaceDialog } from './features/workspace/DeleteWorkspaceDialog'
 import { WorkspaceProjectDialog } from './features/workspace/WorkspaceProjectDialog'
-import { ProjectEnvEditorModal } from './features/workspace/ProjectEnvEditorModal'
 import { ProjectFilesDialog } from './features/workspace/ProjectFilesDialog'
-import { RoleLibraryDialog } from './features/collaboration/RoleLibraryDialog'
+import { ProjectAttentionProvider } from './features/workspace/ProjectAttention'
 import { TaskBoardDialog } from './features/collaboration/TaskBoardDialog'
 import { Dashboard } from './features/dashboard/Dashboard'
 import { useWorkspaceRoute } from './lib/router'
@@ -26,12 +25,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [newWsOpen, setNewWsOpen] = useState(false)
   const [deletingWorkspace, setDeletingWorkspace] = useState<Workspace | null>(null)
-  const [contextOpen, setContextOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
+  const [generalOpen, setGeneralOpen] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
-  const [rolesOpen, setRolesOpen] = useState(false)
   const [tasksOpen, setTasksOpen] = useState(false)
-  const [envOpen, setEnvOpen] = useState(false)
   const [notificationChat, setNotificationChat] = useState<(NotificationTarget & { requestId: string }) | null>(null)
   const [notificationError, setNotificationError] = useState<string | null>(null)
   const notificationNavigation = useRef(0)
@@ -43,7 +40,7 @@ export function App() {
       setWorkspaces(result.workspaces)
       const workspace = result.workspaces.find(w => w.id === target.workspaceId)
       if (!workspace) { setNotificationError('This notification’s project is no longer available.'); return }
-      setContextOpen(false); setProjectOpen(false); setEnvOpen(false); setRolesOpen(false); setTasksOpen(false); setNewWsOpen(false); setDeletingWorkspace(null)
+      setProjectOpen(false); setGeneralOpen(false); setTasksOpen(false); setNewWsOpen(false); setDeletingWorkspace(null)
       setNotificationChat({ ...target, requestId: crypto.randomUUID() })
       navigate(workspace.slug)
     }).catch(() => { if (request === notificationNavigation.current) setNotificationError('Unable to open the agent’s project. Check the daemon connection and try again.') })
@@ -59,9 +56,7 @@ export function App() {
     if (message.type === 'workspace.deleted') {
       setWorkspaces(previous => previous.filter(workspace => workspace.id !== message.workspaceId))
       setDeletingWorkspace(previous => previous?.id === message.workspaceId ? null : previous)
-      setContextOpen(false)
       setProjectOpen(false)
-      setEnvOpen(false)
     }
   }), [])
 
@@ -104,15 +99,13 @@ export function App() {
     return workspaces[0] ?? null
   }, [workspaces, slug])
 
-  useEffect(() => { setRolesOpen(false); setTasksOpen(false); setFilesOpen(false) }, [activeWorkspace?.id, isDashboard])
+  useEffect(() => { setTasksOpen(false); setFilesOpen(false); setProjectOpen(false) }, [activeWorkspace?.id, isDashboard])
 
   // Canonicalize URL to `/w/:slug` and record `lastOpenedAt`
   useEffect(() => {
     if (isDashboard || !activeWorkspace) {
       activeWorkspaceAtom.set(null)
-      setContextOpen(false)
       setProjectOpen(false)
-      setEnvOpen(false)
       if (!isDashboard && !loading && !error) navigateDashboard()
       return
     }
@@ -197,28 +190,22 @@ export function App() {
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden">
+    <ProjectAttentionProvider workspaces={workspaces}><div className="relative flex h-full w-full flex-col overflow-hidden">
       {notificationError && <div role="alert" className="flex shrink-0 items-center justify-between gap-3 bg-amber-50 px-4 py-2 text-xs text-amber-900">{notificationError}<button type="button" onClick={() => setNotificationError(null)} className="cursor-pointer underline">Dismiss</button></div>}
-      {isDashboard || !activeWorkspace ? <Dashboard notifications={notifications} workspaces={workspaces} onOpenWorkspace={handleOpenDashboardWorkspace} onNewWorkspace={() => setNewWsOpen(true)} /> : <>
+      {isDashboard || !activeWorkspace ? <Dashboard onOpenGeneralSettings={() => setGeneralOpen(true)} workspaces={workspaces} onOpenWorkspace={handleOpenDashboardWorkspace} onNewWorkspace={() => setNewWsOpen(true)} /> : <>
       <TopBar
-        notifications={notifications}
         workspaces={workspaces}
         activeWorkspace={activeWorkspace}
         onSelectWorkspace={(nextSlug) => navigate(nextSlug)}
         onOpenNewWorkspace={() => setNewWsOpen(true)}
         onRenameWorkspace={handleRenameWorkspace}
         onDeleteWorkspace={() => setDeletingWorkspace(activeWorkspace)}
-        onChangeBackground={handleChangeBackground}
-        onOpenContextEditor={() => setContextOpen(true)}
         onOpenProjectSettings={() => setProjectOpen(true)}
+        onOpenGeneralSettings={() => setGeneralOpen(true)}
         onOpenProjectFiles={() => setFilesOpen(true)}
-        onOpenEnvEditor={() => setEnvOpen(true)}
-        onOpenRoles={() => setRolesOpen(true)}
         onOpenTasks={() => setTasksOpen(true)}
         onOpenDashboard={() => {
-          setContextOpen(false)
           setProjectOpen(false)
-          setEnvOpen(false)
           navigateDashboard()
         }}
       />
@@ -227,6 +214,8 @@ export function App() {
         <CanvasView key={activeWorkspace.id} workspace={activeWorkspace} notificationChat={notificationChat?.workspaceId === activeWorkspace.id ? notificationChat : null} onNotificationChat={handleNotificationChat} />
       </div>
       </>}
+
+      <GeneralSettingsDialog open={generalOpen} onOpenChange={setGeneralOpen} notifications={notifications} />
 
       <NewWorkspaceDialog
         open={newWsOpen}
@@ -241,23 +230,13 @@ export function App() {
 
       {activeWorkspace && <>
       {!isDashboard && filesOpen && <ProjectFilesDialog key={`${activeWorkspace.id}:${activeWorkspace.projectDir ?? ''}`} workspace={activeWorkspace} onClose={() => setFilesOpen(false)} />}
-      {!isDashboard && rolesOpen && <RoleLibraryDialog key={activeWorkspace.id} workspaceId={activeWorkspace.id} onClose={() => setRolesOpen(false)} />}
+
       {!isDashboard && tasksOpen && <TaskBoardDialog key={activeWorkspace.id} workspaceId={activeWorkspace.id} onClose={() => setTasksOpen(false)} />}
-      <ContextEditorModal
-        workspace={activeWorkspace}
-        open={contextOpen}
-        onOpenChange={setContextOpen}
-      />
-      <WorkspaceProjectDialog workspace={activeWorkspace} open={projectOpen} onOpenChange={setProjectOpen} onSave={async (projectDir, hermesModel, hermesProfile) => {
+      <WorkspaceProjectDialog key={activeWorkspace.id} onChangeBackground={handleChangeBackground} workspace={activeWorkspace} open={projectOpen} onOpenChange={setProjectOpen} onSave={async (projectDir, hermesModel, hermesProfile) => {
         const { workspace } = await api.updateWorkspace(activeWorkspace.id, { projectDir, hermesModel, hermesProfile })
         setWorkspaces(previous => previous.map(item => item.id === workspace.id ? workspace : item))
       }} />
-      {envOpen && <ProjectEnvEditorModal
-        key={`${activeWorkspace.id}:${activeWorkspace.projectDir ?? ''}`}
-        workspace={activeWorkspace}
-        onClose={() => setEnvOpen(false)}
-      />}
       </>}
-    </div>
+    </div></ProjectAttentionProvider>
   )
 }

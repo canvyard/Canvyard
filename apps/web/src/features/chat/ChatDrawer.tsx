@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useValue } from '../../canvas/engine/index.ts'
-import { projectChatWorkspaceAtom, boxActivityAtom } from '../../state/appState'
+import { boxActivityAtom } from '../../state/appState'
 import { Bot, BrainCircuit, CheckCircle2, Cog, GripVertical, Hand, Loader2, MessagesSquare, Send, Square, Terminal, User, X } from 'lucide-react'
 import { chatMessageText, CLI_PROVIDER_LABELS, type NativeControls, type AgentExecutionSettings, type AgentSession, type AgentStatus, type SubagentStatus, type ChatMessage, type CliProvider } from '@canvyard/shared'
 import { getBoxPalette } from '../../lib/palette'
@@ -13,6 +13,7 @@ import { AgentReplyText } from './AgentReplyText'
 import { replyDisplayText } from './agentReply'
 import { commandQuery, commandSuggestions } from './chatCommands'
 import { useChatCommands } from './useChatCommands'
+import { MessageActions } from './MessageActions'
 import { ConversationPicker } from './ConversationPicker'
 
 export interface ChatDrawerProps {
@@ -42,6 +43,7 @@ export interface ChatDrawerProps {
   session: AgentSession | null
   conversations: AgentSession[]
   onSelectConversation: (sessionId: string) => Promise<void>
+  onForkConversation: (messageId: string) => Promise<void>
   onNewConversation: () => Promise<void>
   onRenameConversation: (sessionId: string, title: string) => Promise<void>
   onDeleteConversation: (sessionId: string) => Promise<void>
@@ -82,6 +84,7 @@ export function ChatDrawer({
   conversations,
   onSelectConversation,
   onNewConversation,
+  onForkConversation,
   onRenameConversation,
   onDeleteConversation,
   messages,
@@ -100,6 +103,7 @@ export function ChatDrawer({
   }
   const requests = useAgentPrompts(workspaceId, boxId, open)
   const [sending, setSending] = useState(false)
+  const [forking, setForking] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [stopping, setStopping] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -141,7 +145,7 @@ export function ChatDrawer({
   useEffect(() => { if (status !== 'working' || error) setStopping(false) }, [status, error, boxId])
   useEffect(() => { if (open) panelRef.current?.focus({ preventScroll: true }) }, [open])
 
-  const blocked = requests.prompts.length > 0 || !session || loading || sending || !provider || (observed ? !nativeControls?.sendMode || Boolean(nativeControls.pending) : status === 'working')
+  const blocked = requests.prompts.length > 0 || !session || loading || sending || forking || !provider || (observed ? !nativeControls?.sendMode || Boolean(nativeControls.pending) : status === 'working')
   const submit = async () => {
     const text = draft.trim()
     if (!text || blocked) return
@@ -179,6 +183,14 @@ export function ChatDrawer({
     inputRef.current?.focus()
   }
 
+  const messageActions = (msg: ChatMessage) => <MessageActions
+    text={msg.role === 'agent' ? replyDisplayText(chatMessageText(msg)) : chatMessageText(msg)} createdAt={msg.createdAt}
+    forkDisabled={editingLocked || loading || settling || sending || forking || stopping || status === 'working'}
+    onFork={!observed && !session?.isSubagent ? async () => {
+      setForking(true)
+      try { await onForkConversation(msg.id) } finally { setForking(false) }
+    } : undefined} />
+
   if (!open) return null
   return (
       <section
@@ -188,6 +200,7 @@ export function ChatDrawer({
         aria-labelledby={titleId}
         tabIndex={-1}
         data-testid="chat-drawer"
+        data-chat-surface
         onKeyDown={event => {
           if (event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) { event.stopPropagation(); onClose() }
         }}
@@ -249,8 +262,8 @@ export function ChatDrawer({
         </div>
 
         {!observed && !session?.isSubagent && <ConversationPicker key={session?.id ?? ''} session={session} conversations={conversations}
-          disabled={loading || settling || sending || stopping || status === 'working'} renameDisabled={loading || settling}
-          deleteDisabled={editingLocked || loading || settling || sending || stopping || status === 'working'}
+          disabled={loading || settling || sending || forking || stopping || status === 'working'} renameDisabled={loading || settling}
+          deleteDisabled={editingLocked || loading || settling || sending || forking || stopping || status === 'working'}
           onSelect={onSelectConversation} onNew={onNewConversation} onRename={onRenameConversation} onDelete={onDeleteConversation} />}
 
         {!observed && <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
@@ -261,9 +274,8 @@ export function ChatDrawer({
         {workingDirectory && <p title={workingDirectory} className="truncate border-b border-slate-100 px-4 py-1.5 font-mono text-[10px] text-slate-500">{workingDirectory}</p>}
         {!observed && <button type="button" onClick={onOpenCommunication} className="flex shrink-0 cursor-pointer items-center gap-1.5 border-b border-slate-100 px-4 py-1.5 text-left text-[11px] text-indigo-600 hover:bg-indigo-50"><MessagesSquare className="h-3 w-3"/>Connections & inbox</button>}
 
-        <button type="button" onClick={() => projectChatWorkspaceAtom.set(workspaceId)} className="border-b border-slate-100 px-4 py-2 text-left text-xs font-medium text-indigo-700 hover:bg-indigo-50">Open Project Chat · @name / @all</button>
         {/* Messages */}
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/50 p-4">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/50 p-4 select-text">
           {loading ? (
             <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -282,7 +294,7 @@ export function ChatDrawer({
           ) : (
             messages.map((msg) => {
               if (msg.role === 'agent' && !replyDisplayText(msg.content)) return null
-              if (msg.role === 'system') return msg.promptReceipt ? <AgentPromptReceiptCard key={msg.id} receipt={msg.promptReceipt} /> : <p key={msg.id} data-testid="chat-msg-system" role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs whitespace-pre-wrap text-amber-900">{msg.content}</p>
+              if (msg.role === 'system') return <div key={msg.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{msg.promptReceipt ? <AgentPromptReceiptCard receipt={msg.promptReceipt} /> : <p data-testid="chat-msg-system" role="status" className="whitespace-pre-wrap">{msg.content}</p>}{messageActions(msg)}</div>
               const isUser = msg.role === 'user' && (!msg.peer || Boolean(msg.peer.projectChat))
               return (
                 <div
@@ -306,6 +318,7 @@ export function ChatDrawer({
                   >
                     {msg.peer && <p data-testid="peer-message-source" className={`mb-1 text-[10px] font-medium ${isUser ? 'text-indigo-200' : 'text-indigo-600'}`}>{msg.peer.projectChat ? 'Project Chat · You' : `${msg.peer.kind === 'handoff' ? 'Handoff' : 'Message'} from ${msg.peer.fromTitle}`}</p>}
                     {msg.role === 'agent' ? <AgentReplyText text={chatMessageText(msg)} /> : <p className="whitespace-pre-wrap break-words">{chatMessageText(msg)}</p>}
+                    {messageActions(msg)}
                   </div>
                 </div>
               )

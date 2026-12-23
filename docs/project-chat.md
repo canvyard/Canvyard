@@ -11,6 +11,12 @@ Type `@` to choose an agent. The picker supports arrow keys, Enter/Tab to select
 
 Press Enter or Send to submit; Shift+Enter inserts a newline. Drafts and recipient choices are kept per project in the browser tab’s session storage. Unknown mentions block sending. Mentions in agent replies do not trigger turns. Normal connected-agent actions still require the existing directional arrows.
 
+## Message actions
+
+Each message shows its timestamp underneath in the browser’s locale and local timezone, with action buttons beside it or wrapped onto the next line. Use **Copy** to copy the message text. Timestamps and copying are available in agent chats, Project Chat, and archived transcripts. Text can also be selected and copied using the browser’s native commands.
+
+**New session from here** creates and selects a conversation in the same agent, preserving the transcript up to and including that message. The original conversation remains in the conversation picker. The next prompt starts a fresh CLI session with the copied history; later messages, native resume IDs, and live task ownership are not copied. Stop or finish current work and delegated tasks first. Parent-managed child chats do not offer branching. In Project Chat, replies offer branching while their source conversation is still active and selected; the action opens the agent’s local chat. Shared room history remains intact. Hermes profile history boundaries remain in effect.
+
 ## Shared discussion and private chats
 
 Each user message appears once, with separate replies and delivery status for each recipient. All addressed agents receive the same frozen discussion snapshot: up to the preceding 20 room requests, at most 4,000 characters per request/reply, within a 40,000-character total budget. Results that arrive after submission are available to later messages, not retroactively inserted into already queued requests.

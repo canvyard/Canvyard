@@ -1,3 +1,4 @@
+import { nanoid } from 'nanoid'
 import type { AgentContextUsage, AgentSession, CanvasRecord, ChatMessage, MessageRole, SessionLifecycle } from '@canvyard/shared'
 import type { Db } from '../connection'
 
@@ -269,6 +270,25 @@ export class SessionRepo {
       )
       .run({ ...message, peerJson: message.peer ? JSON.stringify(message.peer) : null, deliveryId: message.deliveryId ?? null, promptReceiptJson: message.promptReceipt ? JSON.stringify(message.promptReceipt) : null })
     return message
+  }
+
+  /** Copy a transcript without sharing native resume IDs or live delivery ownership. */
+  copyHistory(sourceId: string, targetId: string, throughId: string): void {
+    const messages = this.listMessages(sourceId)
+    const end = messages.findIndex(message => message.id === throughId)
+    if (end < 0) throw new Error('Message not found')
+    const runtimeIds = new Set(this.runtimeHistory(sourceId).map(message => message.id))
+    const sameProfile = this.getHermesProfileKey(sourceId) === this.getHermesProfileKey(targetId)
+    this.db.transaction(() => {
+      let boundary: string | null = null
+      for (const message of messages.slice(0, end + 1)) {
+        const { deliveryId: _deliveryId, ...transcript } = message
+        const id = nanoid(14)
+        this.addMessage({ ...transcript, id, sessionId: targetId })
+        if (!sameProfile || !runtimeIds.has(message.id)) boundary = id
+      }
+      this.db.prepare('UPDATE agent_sessions SET hermes_history_after=? WHERE id=?').run(boundary, targetId)
+    })()
   }
 
   listMessages(sessionId: string): ChatMessage[] {

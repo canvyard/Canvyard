@@ -4,6 +4,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { DropdownPopover } from '../../ui/DropdownPopover'
 import { Check, ChevronDown, Layers, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Workspace } from '@canvyard/shared'
+import { ProjectAttentionIndicator } from './ProjectAttention'
 
 export function ProjectPicker({ className = '', workspaces, activeWorkspace, onSelectWorkspace, onOpenNewWorkspace, onRenameWorkspace, onDeleteWorkspace, onOpen }: {
   className?: string
@@ -61,6 +62,7 @@ export function ProjectPicker({ className = '', workspaces, activeWorkspace, onS
       >
         <Layers className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
         <span className="min-w-0 flex-1 truncate text-left">{activeWorkspace?.name ?? 'Open a project…'}</span>
+        {activeWorkspace && <ProjectAttentionIndicator workspaceId={activeWorkspace.id} />}
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
       </button></Popover.Trigger>}
 
@@ -96,7 +98,7 @@ export function ProjectPicker({ className = '', workspaces, activeWorkspace, onS
             }}
             className={`${dropdownItemClassName} ${isCurrent ? dropdownSelectedItemClassName : dropdownUnselectedItemClassName}`}
           >
-            <div className="min-w-0"><div className="truncate">{workspace.name}</div><div className="truncate font-mono text-[10px] text-slate-400">/{workspace.slug}</div></div>
+            <div className="min-w-0"><div className="flex items-center gap-1.5"><span className="truncate">{workspace.name}</span><ProjectAttentionIndicator workspaceId={workspace.id} /></div><div className="truncate font-mono text-[10px] text-slate-400">/{workspace.slug}</div></div>
             {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-600" />}
           </button>
         })}

@@ -80,6 +80,63 @@ describe('roles and shared project tasks',{timeout:15_000},()=>{
     assert.equal(created.ctx.roles.list().length,3,'Deleted seed roles are not recreated at startup')
     assert.equal(created.ctx.sessionRepo.listMessages(session.id).length>0,true)
   })
+  it('isolates project role CRUD and assignment while preserving global roles',async()=>{
+    const {app,ctx}=created
+    const input={name:'Local reviewer',description:'Project conventions.',instructions:'LOCAL_RULE'}
+    const result=await app.inject({method:'POST',url:`/api/workspaces/${workspaceId}/roles`,payload:input})
+    assert.equal(result.statusCode,201,result.body)
+    const local=result.json().role
+    assert.equal(local.workspaceId,workspaceId)
+    const globals=(await app.inject('/api/roles')).json().roles
+    assert.equal(globals.length,4)
+    assert.ok(globals.every((role:{workspaceId:string|null})=>role.workspaceId===null))
+    assert.deepEqual((await app.inject(`/api/workspaces/${workspaceId}/roles`)).json().roles.map((role:{id:string})=>role.id),[local.id])
+    assert.deepEqual((await app.inject(`/api/workspaces/${otherId}/roles`)).json().roles,[])
+    const available=(await app.inject(`/api/workspaces/${workspaceId}/collaboration`)).json().roles
+    assert.equal(available.length,5)
+    assert.equal((await app.inject(`/api/workspaces/${otherId}/collaboration`)).json().roles.length,4)
+    // Neither the global route nor another project's route can modify this role.
+    for(const prefix of ['/api',`/api/workspaces/${otherId}`]) {
+      assert.equal((await app.inject({method:'PATCH',url:`${prefix}/roles/${local.id}`,payload:{...input,expectedRevision:1}})).statusCode,404)
+      assert.equal((await app.inject({method:'DELETE',url:`${prefix}/roles/${local.id}`,payload:{expectedRevision:1}})).statusCode,404)
+    }
+    assert.equal((await app.inject({method:'PATCH',url:`/api/workspaces/${workspaceId}/roles/role-builder`,payload:{...input,expectedRevision:1}})).statusCode,404)
+    ctx.roles.assign(otherId,'shape:foreign','role-builder')
+    const foreign=await app.inject({method:'PUT',url:`/api/workspaces/${otherId}/boxes/shape:foreign/role`,payload:{roleId:local.id}})
+    assert.equal(foreign.statusCode,404)
+    assert.equal(ctx.roles.forBox(otherId,'shape:foreign')?.id,'role-builder')
+    const before=ctx.canvas.getSnapshot(otherId).records.length
+    assert.equal((await app.inject({method:'POST',url:`/api/bridge/projects/${otherId}/agents`,payload:{requestId:randomUUID(),title:'Scoped agent',provider:'codex',roleId:local.id}})).statusCode,404)
+    assert.equal(ctx.canvas.getSnapshot(otherId).records.length,before)
+    assert.equal((await app.inject({method:'PUT',url:`/api/workspaces/${workspaceId}/boxes/shape:a/role`,payload:{roleId:local.id}})).statusCode,200)
+    ctx.roles.inherit(workspaceId,'shape:a','shape:b')
+    assert.equal(ctx.roles.forBox(workspaceId,'shape:b')?.id,local.id)
+    assert.match(ctx.workspaces.resolveBoxEffectiveContext(workspaceId,'shape:a',ctx.canvas).combinedMarkdown,/LOCAL_RULE/)
+    const updated=await app.inject({method:'PATCH',url:`/api/workspaces/${workspaceId}/roles/${local.id}`,payload:{...input,instructions:'UPDATED_LOCAL_RULE',expectedRevision:1}})
+    assert.equal(updated.statusCode,200)
+    assert.equal(updated.json().role.workspaceId,workspaceId)
+    assert.equal((await app.inject({method:'PATCH',url:`/api/workspaces/${workspaceId}/roles/${local.id}`,payload:{...input,expectedRevision:1}})).statusCode,409)
+    assert.equal((await app.inject({method:'PATCH',url:`/api/workspaces/${workspaceId}/roles/${local.id}`,payload:{...input,workspaceId:otherId,expectedRevision:2}})).statusCode,400)
+    assert.match(ctx.workspaces.resolveBoxEffectiveContext(workspaceId,'shape:a',ctx.canvas).combinedMarkdown,/UPDATED_LOCAL_RULE/)
+    assert.equal((await app.inject({method:'DELETE',url:`/api/workspaces/${workspaceId}/roles/${local.id}`,payload:{expectedRevision:2}})).statusCode,204)
+    assert.equal(ctx.roles.forBox(workspaceId,'shape:a'),undefined)
+    assert.equal(ctx.roles.forBox(workspaceId,'shape:b'),undefined)
+    assert.equal(ctx.roles.forBox(otherId,'shape:foreign')?.id,'role-builder')
+    assert.equal(ctx.roles.list().length,4)
+  })
+  it('persists project scopes across restart and deletes only the deleted project’s roles',async()=>{
+    const local=created.ctx.roles.create({name:'Local',description:'',instructions:'Local instructions'},workspaceId)
+    const other=created.ctx.roles.create({name:'Other',description:'',instructions:'Other instructions'},otherId)
+    created.ctx.roles.assign(workspaceId,'shape:a',local.id)
+    await created.app.close();created=await createApp(loadConfig({CANVYARD_HOME:home}),options())
+    assert.equal(created.ctx.roles.forBox(workspaceId,'shape:a')?.workspaceId,workspaceId)
+    assert.equal(created.ctx.roles.available(otherId).some(role=>role.id===local.id),false)
+    assert.equal((await created.app.inject({method:'DELETE',url:`/api/workspaces/${workspaceId}`})).statusCode,204)
+    assert.throws(()=>created.ctx.roles.require(local.id),/not found/i)
+    assert.equal(created.ctx.roles.require(other.id).workspaceId,otherId)
+    assert.equal(created.ctx.roles.list().length,4)
+  })
+
   it('inherits roles for app-managed children and keeps native child instructions with their CLI',()=>{
     created.ctx.roles.assign(workspaceId,'shape:a','role-builder')
     const parent=created.ctx.sessions.open({workspaceId,boxId:'shape:a',title:'Builder',color:'violet'}).session

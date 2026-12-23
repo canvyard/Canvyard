@@ -52,7 +52,7 @@ function WidgetIcon({ shape }: { shape: WidgetBoxShape }) {
       if (event.key !== 'Enter' && event.key !== ' ') return
       editor.markEventAsHandled(event); event.stopPropagation(); event.preventDefault(); expand()
     }}
-    className="pointer-events-auto flex h-full w-full cursor-grab select-none items-center justify-center rounded-xl border-2 border-indigo-300 bg-indigo-50 text-2xl shadow-sm hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 active:cursor-grabbing"
+    className="pointer-events-auto flex h-full w-full cursor-grab select-none items-center justify-center rounded-xl border-2 bg-clip-padding border-indigo-300 bg-indigo-50 text-2xl shadow-sm hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 active:cursor-grabbing"
   ><span aria-hidden="true" className="pointer-events-none">{shape.props.icon || '✨'}</span></div>
 }
 
@@ -63,7 +63,7 @@ function WidgetCard({ shape }: { shape: WidgetBoxShape }) {
   const open = () => openWidgetIdAtom.set(shape.props.widgetId)
   const inline = showsInline(shape)
   const interactive = useValue('widget canvas interaction', () => editor.isIn('select') && !editor.inputs.isDragging && !editor.inputs.isPanning, [editor])
-  if (inline) return <div data-testid="widget-box-inline" className="pointer-events-auto flex h-full w-full flex-col overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
+  if (inline) return <div data-testid="widget-box-inline" className="pointer-events-auto flex h-full w-full flex-col overflow-hidden rounded-2xl border border-indigo-200 bg-white bg-clip-padding shadow-sm">
     <div className="flex shrink-0 cursor-move items-center gap-2 border-b border-indigo-100 bg-indigo-50/60 px-4 py-2">
       <GripHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-indigo-300" /><span aria-hidden="true">{shape.props.icon}</span><p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{shape.props.title}</p>
       <button type="button" aria-label={`Expand ${shape.props.title} widget`} onPointerDown={stopEventPropagation} onKeyDownCapture={event => { editor.markEventAsHandled(event); event.stopPropagation() }} onClick={event => { event.stopPropagation(); open() }} className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-100"><Expand className="h-3.5 w-3.5" />Expand</button>
@@ -89,7 +89,7 @@ function WidgetCard({ shape }: { shape: WidgetBoxShape }) {
           open()
         }
       }}
-      className="pointer-events-auto flex h-full w-full cursor-pointer select-none flex-col overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm transition-shadow hover:shadow-lg focus-visible:outline-2 focus-visible:outline-indigo-500"
+      className="pointer-events-auto flex h-full w-full cursor-pointer select-none flex-col overflow-hidden rounded-2xl border border-indigo-200 bg-white bg-clip-padding shadow-sm transition-shadow hover:shadow-lg focus-visible:outline-2 focus-visible:outline-indigo-500"
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-indigo-100 bg-indigo-50/60 px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-600"><span className="flex-1">Widget</span><GripHorizontal className="h-4 w-4 text-indigo-300" /><WidgetCollapseButton shape={shape} /></div>
       <div className="relative flex min-h-0 flex-1 items-center gap-3 p-4">

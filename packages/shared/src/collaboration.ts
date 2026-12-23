@@ -8,6 +8,8 @@ export const RolePresetInputSchema = z.object({
 }).strict()
 export type RolePresetInput = z.infer<typeof RolePresetInputSchema>
 export interface RolePreset extends RolePresetInput {
+  /** Null for a global role; otherwise limited to this project. */
+  workspaceId: string | null
   id: string
   revision: number
   createdAt: number

@@ -18,7 +18,7 @@ const roots = [
   'integrations/hermes', 'docs/hermes-bridge.md', 'docs/vps-deployment.md', 'docs/releases-and-updates.md',
   'docs/agent-activity.md', 'docs/agent-communication.md', 'docs/agent-prompts.md',
   'docs/agent-soul.md', 'docs/chat-commands.md', 'docs/desktop-notifications.md', 'docs/project-chat.md',
-  'docs/roles-and-tasks.md', 'docs/subagents.md', 'docs/widgets.md', 'docs/brand/README.md',
+  'docs/roles-and-tasks.md', 'docs/subagents.md', 'docs/widgets.md', 'docs/project-files.md', 'docs/brand/README.md',
   'docs/brand/canvyard-logo.png', 'apps/web/public/brand/canvyard-icon-512.png',
   'docs/images/agentboxes.jpg', 'docs/images/dashboard.jpg',
   'apps/web/public/brand/canvyard-logo-96.png', 'apps/web/public/brand/apple-touch-icon.png',

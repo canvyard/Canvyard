@@ -187,7 +187,7 @@ export class Editor {
   private selected: TLShapeId[] = []
   private editing: TLShapeId | null = null
   private tool = 'select'
-  private toolLocked = true
+  private toolLocked = false
   private nextStyles = new Map<string,CanvasToolStyle>()
   private instance: InstanceState = { isReadonly: false, isFocused: false, isGridMode: true }
   private inputState: InputState = { isDragging: false, isPanning: false, point: { x: 0, y: 0 } }

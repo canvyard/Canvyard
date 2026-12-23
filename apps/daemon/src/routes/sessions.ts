@@ -23,6 +23,15 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     req => ctx.sessions.deleteConversation(req.params.id, req.params.boxId, req.params.sessionId),
   )
 
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/fork', async req => {
+    const { messageId } = parseWith(z.object({ messageId: z.string().min(1).max(256) }).strict(), req.body)
+    const { session } = ctx.sessions.history(req.params.id)
+    const snapshot = await ctx.sessions.openConversation({ workspaceId: session.workspaceId, boxId: session.boxId,
+      title: session.title, color: session.color, newConversation: true, forkFrom: { sessionId: session.id, messageId } })
+    ctx.bus.publish({ type: 'session.opened', ...snapshot })
+    return snapshot
+  })
+
   app.patch<{ Params: { id: string } }>('/api/sessions/:id', req => {
     const body = parseWith(z.object({ conversationTitle: z.string().trim().min(1).max(80).transform(title => title.replace(/\s+/g, ' ')) }).strict(), req.body)
     return ctx.sessions.renameConversation(req.params.id, body.conversationTitle)

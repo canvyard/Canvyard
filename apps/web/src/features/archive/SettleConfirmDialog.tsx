@@ -47,10 +47,9 @@ export function SettleConfirmDialog({
           </div>
 
           <Dialog.Description className="mt-2.5 text-xs leading-relaxed text-slate-600">
-            Mark <strong className="font-semibold text-slate-900">{target?.title ?? 'this agent'}</strong> as
-            done? This conversation will be archived in{' '}
-            <strong className="font-medium text-slate-800">Settled agents</strong>.
-            {' '}The AgentBox stays on the canvas while it has other conversations. You can restore this conversation later.
+            Archive the current conversation of <strong className="font-semibold text-slate-900">{target?.title ?? 'this agent'}</strong>?
+            {' '}Find it under <strong className="font-medium text-slate-800">Settled agents</strong> → this agent → <strong className="font-medium text-slate-800">Settled sessions</strong>.
+            {' '}The AgentBox stays on the canvas while it has other active conversations. Settling its last active conversation removes the card from the canvas. Restoring this conversation brings the card back if needed.
           </Dialog.Description>
 
           <div className="mt-4 flex justify-end gap-2">

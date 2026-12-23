@@ -1,5 +1,78 @@
 import type { Editor } from './engine/editor.ts'
-import { Box, type Point } from './engine/model.ts'
+import { Box, type Point, type TLArrowShape, type TLShape } from './engine/model.ts'
+import { arrowGeometry, finishNodeDrop } from './engine/geometry.ts'
+
+interface MovePointer { pointerId: number; clientX: number; clientY: number }
+
+/** Edges have no React Flow node drag behavior, so move their selection in page space. */
+export class CanvasMoveGesture {
+  private origin: (MovePointer & { point: Point; shapes: TLShape[] }) | null = null
+  private moved = false
+  private editor: Editor
+  constructor(editor: Editor) { this.editor = editor }
+  get pointerId() { return this.origin?.pointerId }
+
+  begin(id: string, event: MovePointer) {
+    const shape = this.editor.getShape(id)
+    if (!shape || this.editor.getIsReadonly() || this.editor.isShapeOrAncestorLocked(shape)) return false
+    if (!this.editor.getSelectedShapeIds().includes(id)) this.editor.select(id)
+    const selected = this.editor.getSelectedShapes().filter(shape => !this.editor.isShapeOrAncestorLocked(shape))
+    const shapes = selected.filter(shape => !selected.some(parent => this.editor.hasAncestor(shape, parent.id)))
+    this.origin = { ...event, point: this.editor.screenToPage({ x: event.clientX, y: event.clientY }), shapes }
+    this.moved = false
+    return true
+  }
+
+  move(event: MovePointer) {
+    const origin = this.origin
+    if (!origin || origin.pointerId !== event.pointerId) return false
+    if (this.editor.getIsReadonly()) return true
+    if (!this.moved) {
+      if (Math.hypot(event.clientX - origin.clientX, event.clientY - origin.clientY) < 3) return true
+      this.editor.beginHistoryGroup('move canvas items')
+      this.editor.setInputState({ isDragging: true })
+      // Detach only endpoints whose targets stay behind, preserving the visible
+      // curve rather than jumping back to the arrow's stored anchor coordinates.
+      this.editor.run(() => {
+        origin.shapes = origin.shapes.map(shape => {
+          if (shape.type !== 'arrow' || this.editor.isShapeOrAncestorLocked(shape)) return shape
+          const arrow = shape as TLArrowShape
+          const geometry = arrowGeometry(this.editor, arrow)
+          const inverse = this.editor.getShapePageTransform(arrow).invert()
+          const bindings = this.editor.getBindingsFromShape(arrow, 'arrow').filter(binding =>
+            !origin.shapes.some(moving => moving.id === binding.toId || this.editor.hasAncestor(binding.toId, moving.id)))
+          this.editor.deleteBindings(bindings.map(binding => binding.id))
+          this.editor.updateShape<TLArrowShape>({ id: arrow.id, type: 'arrow', props: Object.fromEntries(
+            bindings.map(binding => [binding.props.terminal, inverse.applyToPoint(geometry[binding.props.terminal])])) })
+          return this.editor.getShape(arrow.id)!
+        })
+      })
+      this.moved = true
+    }
+    const point = this.editor.screenToPage({ x: event.clientX, y: event.clientY })
+    this.editor.run(() => {
+      for (const shape of origin.shapes) {
+        const inverse = this.editor.getShapePageTransform(shape.parentId).invert()
+        const start = inverse.applyToPoint(origin.point), end = inverse.applyToPoint(point)
+        this.editor.updateShape({ id: shape.id, type: shape.type, x: shape.x + end.x - start.x, y: shape.y + end.y - start.y })
+      }
+    })
+    return true
+  }
+
+  end(pointerId: number) {
+    if (this.origin?.pointerId !== pointerId) return false
+    const moved = this.moved
+    if (moved) {
+      this.editor.run(() => { for (const shape of this.origin!.shapes) finishNodeDrop(this.editor, shape.id) })
+      this.editor.setInputState({ isDragging: false })
+      this.editor.endHistoryGroup()
+    }
+    this.origin = null
+    this.moved = false
+    return moved
+  }
+}
 
 export interface AlignmentGuide { axis: 'x' | 'y'; value: number; from: number; to: number }
 

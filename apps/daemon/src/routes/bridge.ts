@@ -44,7 +44,7 @@ export function registerBridgeRoutes(app:FastifyInstance, ctx:AppContext, render
     const workspace=ctx.workspaces.require(req.params.id)
     const records=ctx.canvas.getSnapshot(workspace.id).records
     const states=new Map(ctx.sessions.states(workspace.id).map(state=>[state.boxId,state]))
-    return {workspace,agents:ctx.projectChat.agents(workspace.id).map(agent=>{
+    return {workspace,roles:ctx.roles.available(workspace.id),agents:ctx.projectChat.agents(workspace.id).map(agent=>{
       const props=ctx.canvas.getRecord(workspace.id,agent.boxId)?.['props'] as Record<string,unknown>
       return {...agent,provider:props['provider'],model:props['model'],...states.get(agent.boxId),role:ctx.roles.forBox(workspace.id,agent.boxId)??null}
     }),frames:records.filter(record=>record['type']==='frame').map(record=>({id:record.id,props:record['props']})),
@@ -67,7 +67,7 @@ export function registerBridgeRoutes(app:FastifyInstance, ctx:AppContext, render
     const input=parseWith(agentInput,req.body)
     const result=once(input.requestId,{operation:'agent',workspaceId,...input},()=>{
       if(input.frameId && ctx.canvas.getRecord(workspaceId,input.frameId)?.['type']!=='frame')throw notFound('Context frame')
-      if(input.roleId && !ctx.roles.list().some(role=>role.id===input.roleId))throw notFound('Role')
+      if(input.roleId && !ctx.roles.available(workspaceId).some(role=>role.id===input.roleId))throw notFound('Role')
       const snapshot=ctx.canvas.getSnapshot(workspaceId)
       const existing=snapshot.records.filter(record=>record['type']==='agent-box').length
       if(existing>=200)throw conflict('This project already has 200 agent cards.')

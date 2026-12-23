@@ -385,6 +385,7 @@ describe('cross-project widget dashboard', { timeout: 10_000 }, () => {
     created.ctx.widgets.patchState(a, first.id, { 'custom:note': 'Keep this note' })
     const version = runMigrations(created.ctx.db)
     // Reconstruct the shipped v23 representation, including an unpinned remembered placement.
+    created.ctx.db.exec('DROP INDEX role_presets_workspace; ALTER TABLE role_presets DROP COLUMN workspace_id;')
     created.ctx.db.exec("DROP INDEX one_selected_session_per_box; DROP INDEX sessions_box; ALTER TABLE agent_sessions DROP COLUMN selected; ALTER TABLE agent_sessions DROP COLUMN conversation_title; CREATE UNIQUE INDEX one_active_session_per_box ON agent_sessions(workspace_id,box_id) WHERE status='active';")
     created.ctx.db.exec('ALTER TABLE workspaces DROP COLUMN hermes_profile; ALTER TABLE agent_sessions DROP COLUMN hermes_profile; ALTER TABLE agent_sessions DROP COLUMN hermes_profile_key; ALTER TABLE agent_sessions DROP COLUMN hermes_history_after; ALTER TABLE agent_context_captures DROP COLUMN hermes_profile; ALTER TABLE workspaces DROP COLUMN hermes_model; DROP TABLE bridge_receipts; DROP TABLE dashboard_widgets; DROP TABLE dashboards; PRAGMA user_version=23;')
     created.ctx.db.prepare('UPDATE widgets SET pinned_at=?,dashboard_layout_json=?,dashboard_layout_revision=? WHERE id=?').run(123, JSON.stringify(firstLayout), 7, first.id)

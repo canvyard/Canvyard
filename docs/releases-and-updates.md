@@ -41,12 +41,23 @@ non-stable versions. It performs these steps:
 3. Use Node 24 and the pnpm version pinned in the tagged manifest; install with
    `--frozen-lockfile`, then run typecheck, application tests, Hermes tests,
    release tests, build, notices validation and release privacy validation.
+   Generate notices from the Linux installation before validating them; optional
+   platform dependencies can differ from a maintainer's local installation.
 4. Create `Canvyard-source.tar.gz` using the existing audited source exporter.
    Do not publish a working-directory archive or use GitHub's automatic source
    archive as updater input. Inspect the exported archive itself before upload.
-5. Upload the source archive, `SHA256SUMS`, and `canvyard-release.json` to a draft
+5. In the publication job, install the same frozen dependencies and regenerate
+   and validate the Linux notices before exporting and inspecting the archive.
+   Upload the source archive, `SHA256SUMS`, and `canvyard-release.json` to a draft
    GitHub Release, including generated change notes. A maintainer publishes the
    complete draft when ready. An incomplete draft never becomes an update offer.
+
+If preparation fails before a release is created, repair the workflow on a branch
+and dispatch **Prepare release** from that branch with the existing stable `tag`
+input. Both jobs check out that exact tag; the release manifest records the tagged
+commit, rather than the workflow branch's commit. This recovery path preserves
+the existing tag and runs all publication checks. Do not reuse published assets
+or move the tag. A pre-existing release must be inspected separately before retrying.
 
 Limit `contents: write` to the publication job. Validation jobs need read access.
 The workflow and this guide belong to the explicit public source inventory. Keep
